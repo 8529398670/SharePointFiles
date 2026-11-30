@@ -262,6 +262,7 @@ const SpBrowse = {
     const path = item ? item.path : node.tooltip || "";
     const link = item ? this.safeUrl( item.web_url ) : "";
     const isFolder = Boolean( node.data.dir );
+    const api = item ? this.apiUrlFor( item ) : "";
     const t = ( key ) => I18n.get( "sharepoint." + key );
     const items = [
       link !== "" && { icon: "bi-box-arrow-up-right" , text: t( "menu_open" ) , run: () => window.open( link , "_blank" , "noopener,noreferrer" ) },
@@ -273,7 +274,8 @@ const SpBrowse = {
       link !== "" && { icon: "bi-link-45deg" , text: t( "menu_copy_link" ) , run: () => this.copy( link ) },
       path !== "" && { icon: "bi-signpost" , text: t( "menu_copy_path" ) , run: () => this.copy( path ) },
       { icon: "bi-input-cursor-text" , text: t( "menu_copy_name" ) , run: () => this.copy( name ) },
-      link !== "" && { icon: "bi-terminal" , text: t( "menu_copy_curl" ) , run: () => this.copy( this.curlFor( { target: link , account: item.account } ) ) },
+      api !== "" && { icon: "bi-braces" , text: t( "menu_copy_api" ) , run: () => this.copy( api ) },
+      api !== "" && { icon: "bi-terminal" , text: t( "menu_copy_curl" ) , run: () => this.copy( this.curlTemplate( api ) ) },
     ].filter( Boolean );
     // No divider at the top when the first group is empty.
     if ( items[ 0 ] === "divider" ) items.shift();
@@ -299,9 +301,24 @@ const SpBrowse = {
     await node.setExpanded( true );
   },
 
+  // This server's API address for one item: a presentation's slide text, or
+  // anything else's listing (a folder's contents, a file's own details). The
+  // query names match the sp_read_pptx and sp_list_items MCP tools' arguments,
+  // so an agent can use either door.
+  apiUrlFor( item ) {
+    if ( this.isPresentation( item ) && item.drive_id && item.item_id ) {
+      return window.location.origin + "/api/sp/pptx?" + this.query( { drive_id: item.drive_id , item_id: item.item_id , account: item.account } );
+    }
+    const link = this.safeUrl( item.web_url );
+    return link === "" ? "" : window.location.origin + "/api/sp/items?" + this.query( { target: link , account: item.account } );
+  },
+
   // The curl line that lists params, as the form's curl button gives it.
   curlFor( params ) {
-    const url = window.location.origin + "/api/sp/items?" + this.query( params );
+    return this.curlTemplate( window.location.origin + "/api/sp/items?" + this.query( params ) );
+  },
+
+  curlTemplate( url ) {
     return I18n.get( "sharepoint.curl_template" ).replace( "{url}" , () => url );
   },
 

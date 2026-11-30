@@ -994,6 +994,7 @@ sharepoint:
   menu_copy_link: "Copy link"
   menu_copy_path: "Copy path"
   menu_copy_name: "Copy name"
+  menu_copy_api: "Copy API link"
   menu_copy_curl: "Copy API command"
   menu_copy_failed: "This browser would not copy it."
   copy_text: "Copy text"
