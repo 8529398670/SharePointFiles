@@ -4580,6 +4580,7 @@ The shapes the routes above refer to by name.
 |---|---|---|---|---|
 | `account` | string | yes |  | The Microsoft account that read it: pass it back as account with drive_id and item_id. |
 | `drive_id` | string | yes |  |  |
+| `file_url` | string | yes |  | Its plain address (https://host/sites/x/Shared%20Documents/a/b.pptx), as the Office desktop apps open it, where web_url may be a Doc.aspx viewer link. Empty where Microsoft gives none. |
 | `folder` | boolean | yes |  |  |
 | `item_id` | string | yes |  |  |
 | `modified` | string (date-time) or null | yes |  |  |

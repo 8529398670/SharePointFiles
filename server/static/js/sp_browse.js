@@ -263,9 +263,11 @@ const SpBrowse = {
     const link = item ? this.safeUrl( item.web_url ) : "";
     const isFolder = Boolean( node.data.dir );
     const api = item ? this.apiUrlFor( item ) : "";
+    const desktop = item ? this.desktopFor( item ) : null;
     const t = ( key ) => I18n.get( "sharepoint." + key );
     const items = [
       link !== "" && { icon: "bi-box-arrow-up-right" , text: t( "menu_open" ) , run: () => window.open( link , "_blank" , "noopener,noreferrer" ) },
+      desktop && { icon: desktop.icon , text: t( "menu_open_desktop" ).replace( "{app}" , () => desktop.app ) , run: () => this.openDesktop( desktop.url ) },
       item && this.isPresentation( item ) && { icon: "bi-file-earmark-slides" , text: t( "menu_slides" ) , run: () => this.onSlides( item ) },
       isFolder && { icon: node.expanded ? "bi-folder2" : "bi-folder2-open" , text: t( node.expanded ? "menu_collapse" : "menu_expand" ) , run: () => node.setExpanded( !node.expanded ) },
       isFolder && link !== "" && { icon: "bi-arrow-return-right" , text: t( "menu_browse" ) , run: () => this.browseInto( item ) },
@@ -283,6 +285,41 @@ const SpBrowse = {
       label: t( "menu_label" ).replace( "{name}" , () => name ),
       returnFocus: this.wb.element,
     } );
+  },
+
+  // The Office desktop apps, by the file types they open. Each registers a
+  // link scheme (ms-word: and so on); "ofe|u|" asks it to open the file at
+  // that address for editing, signed in as whoever the app is signed in as.
+  desktopApps: [
+    { scheme: "ms-word" , app: "Word" , icon: "bi-file-earmark-word" , exts: [ "doc" , "docx" , "docm" , "dot" , "dotx" , "dotm" , "rtf" , "odt" ] },
+    { scheme: "ms-excel" , app: "Excel" , icon: "bi-file-earmark-excel" , exts: [ "xls" , "xlsx" , "xlsm" , "xlsb" , "xlt" , "xltx" , "xltm" , "csv" , "ods" ] },
+    { scheme: "ms-powerpoint" , app: "PowerPoint" , icon: "bi-file-earmark-ppt" , exts: [ "ppt" , "pptx" , "pptm" , "pps" , "ppsx" , "ppsm" , "pot" , "potx" , "potm" , "odp" ] },
+    { scheme: "ms-visio" , app: "Visio" , icon: "bi-diagram-3" , exts: [ "vsd" , "vsdx" , "vsdm" , "vss" , "vssx" , "vst" , "vstx" ] , windowsOnly: true },
+  ],
+
+  // The desktop app for a file and the link that opens it there, or null.
+  // It needs the file's plain address: the Doc.aspx link opens in a browser.
+  desktopFor( item ) {
+    const address = this.safeUrl( item.file_url );
+    if ( item.folder || address === "" ) return null;
+    const ext = ( item.name || "" ).split( "." ).pop().toLowerCase();
+    // Visio has no Mac or mobile app, so it is offered on Windows only.
+    const windows = /Windows/.test( navigator.userAgent );
+    const app = this.desktopApps.find( ( entry ) => entry.exts.includes( ext ) && ( windows || !entry.windowsOnly ) );
+    return app ? { app: app.app , icon: app.icon , url: app.scheme + ":ofe|u|" + address } : null;
+  },
+
+  // Handing a link scheme to the operating system leaves the page where it is.
+  // Where no app has the scheme, nothing happens, so a hint says what to check.
+  openDesktop( url ) {
+    let left = false;
+    const onBlur = () => { left = true; };
+    window.addEventListener( "blur" , onBlur , { once: true } );
+    window.location.href = url;
+    setTimeout( () => {
+      window.removeEventListener( "blur" , onBlur );
+      if ( !left && document.hasFocus() ) Dom.toast( I18n.get( "sharepoint.desktop_hint" ) , "ok" );
+    } , 1500 );
   },
 
   // Makes a folder the listing's root, as if its address were typed in.

@@ -986,6 +986,8 @@ sharepoint:
   slides_empty: "This presentation has no text."
   menu_label: "Actions for {name}"
   menu_open: "Open in SharePoint"
+  menu_open_desktop: "Open in {app}"
+  desktop_hint: "If nothing opened, check that Microsoft Office is installed and signed in to this account."
   menu_slides: "Show slide text"
   menu_expand: "Expand folder"
   menu_collapse: "Collapse folder"

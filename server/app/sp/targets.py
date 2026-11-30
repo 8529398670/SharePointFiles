@@ -30,7 +30,7 @@ from app.sp.service import SharePoint
 
 # What every listed item carries; webUrl and parentReference on top of the
 # walk's own fields.
-ITEM_SELECT = "id,name,size,folder,file,lastModifiedDateTime,webUrl,parentReference"
+ITEM_SELECT = "id,name,size,folder,file,lastModifiedDateTime,webUrl,webDavUrl,parentReference"
 
 
 @dataclass
@@ -177,6 +177,7 @@ def row(resolved_account: str, item: dict[str, Any], path: str, drive_id: str = 
         "drive_id": drive_id or item.get("parentReference", {}).get("driveId") or item.get("_drive_id", ""),
         "item_id": item["id"],
         "web_url": item.get("webUrl", ""),
+        "file_url": item.get("webDavUrl", ""),
         "account": resolved_account,
     }
 

@@ -155,6 +155,7 @@ class ItemRow(Reply):
     drive_id: str
     item_id: str
     web_url: str
+    file_url: Annotated[str, Meta(description="Its plain address (https://host/sites/x/Shared%20Documents/a/b.pptx), as the Office desktop apps open it, where web_url may be a Doc.aspx viewer link. Empty where Microsoft gives none.")]
     account: Annotated[str, Meta(description="The Microsoft account that read it: pass it back as account with drive_id and item_id.")]
 
 

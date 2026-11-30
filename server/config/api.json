@@ -392,6 +392,10 @@
           "drive_id": {
             "type": "string"
           },
+          "file_url": {
+            "description": "Its plain address (https://host/sites/x/Shared%20Documents/a/b.pptx), as the Office desktop apps open it, where web_url may be a Doc.aspx viewer link. Empty where Microsoft gives none.",
+            "type": "string"
+          },
           "folder": {
             "type": "boolean"
           },
@@ -423,6 +427,7 @@
         "required": [
           "account",
           "drive_id",
+          "file_url",
           "folder",
           "item_id",
           "modified",
