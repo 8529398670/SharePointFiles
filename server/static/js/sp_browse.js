@@ -96,84 +96,169 @@ const SpBrowse = {
     await this.list( this.params() );
   },
 
-  // The first page replaces the table; Load more adds the next ones for the
-  // same parameters, which this closure keeps even if the form changes.
+  // Pages are fetched until the list ends or maxItems is reached: the tree
+  // holds a folder's whole contents, so there is no Load more.
+  maxItems: 5000,
+
+  // Every page of one listing, and its first reply for the target.
+  async fetchAll( params ) {
+    const items = [];
+    let first = null;
+    let offset = 0;
+    for ( ;; ) {
+      const page = await Api.request( "/api/sp/items?" + this.query( Object.assign( {} , params , { limit: 1000 } , offset ? { offset: offset } : {} ) ) );
+      first = first || page;
+      items.push( ...page.items );
+      if ( page.next == null || items.length >= this.maxItems ) return { first: first , items: items , more: page.next != null };
+      offset = page.next;
+    }
+  },
+
+  // The tree is made on the first listing, when its section is showing, so
+  // it can measure itself.
+  tree() {
+    if ( this.wb ) return this.wb;
+    const element = Dom.get( "sp-tree" );
+    Dom.show( element , true );
+    this.wb = new mar10.Wunderbaum( {
+      element: element,
+      id: "sp-tree",
+      header: true,
+      iconMap: "bootstrap",
+      rowHeightPx: 30,
+      // A folder not yet opened is still just a folder, not the link icon
+      // Wunderbaum gives it.
+      icon: ( event ) => event.node.lazy && !event.node.expanded ? "bi bi-folder2" : undefined,
+      source: [],
+      strings: { loading: I18n.get( "sharepoint.folder_loading" ) , noData: I18n.get( "sharepoint.files_empty" ) },
+      columns: [
+        { id: "*" , title: I18n.get( "sharepoint.table_name" ) , width: "*" , minWidth: "220px" },
+        { id: "size" , title: I18n.get( "sharepoint.table_size" ) , width: "90px" , classes: "wb-helper-end" },
+        { id: "modified" , title: I18n.get( "sharepoint.table_modified" ) , width: "130px" },
+        { id: "open" , title: I18n.get( "sharepoint.table_open" ) , width: "60px" , classes: "wb-helper-center" },
+        { id: "actions" , title: I18n.get( "sharepoint.table_actions" ) , width: "110px" },
+      ],
+      lazyLoad: ( event ) => this.loadFolder( event.node.data.item ),
+      render: ( event ) => this.renderRow( event ),
+      dblclick: ( event ) => this.openNode( event.node ),
+      keydown: ( event ) => {
+        if ( event.eventName !== "Enter" || !this.isPresentation( event.node.data.item || {} ) ) return;
+        this.openNode( event.node );
+        return false;
+      },
+    } );
+    return this.wb;
+  },
+
+  // A presentation's slides, from a double-click or Enter on its row.
+  openNode( node ) {
+    const item = node && node.data.item;
+    if ( item && this.isPresentation( item ) ) this.onSlides( item );
+  },
+
+  // The contents of a folder opened in the tree, with the form's file types.
+  async loadFolder( item ) {
+    const params = { target: item.web_url , account: item.account };
+    const ext = Dom.get( "sp-ext" ).value.trim();
+    if ( ext !== "" ) params.ext = ext;
+    const result = await this.fetchAll( params );
+    return result.items.map( ( child ) => this.node( child ) );
+  },
+
+  // One item as a tree node. Its data rides along in data.item for the
+  // columns; the title is set with textContent by Wunderbaum.
+  node( item ) {
+    const node = { title: item.name , item: item , tooltip: item.path };
+    if ( item.folder ) {
+      node.folder = true;
+      if ( this.safeUrl( item.web_url ) !== "" ) node.lazy = true;
+      else node.children = [];
+    } else if ( this.isPresentation( item ) ) {
+      node.icon = "bi bi-file-earmark-slides";
+    }
+    return node;
+  },
+
+  // A listing of everything below the target comes back flat, with paths.
+  // It is folded into folders here, so it reads as the tree it is. Folders
+  // the listing left out (file types were asked for) are made from the paths.
+  nest( items , rootPath ) {
+    const base = ( rootPath || "" ).replace( /\/+$/ , "" ) + "/";
+    const top = [];
+    const folders = new Map();
+    const folderFor = ( path ) => {
+      if ( path === "" ) return top;
+      if ( !folders.has( path ) ) {
+        const cut = path.lastIndexOf( "/" );
+        const node = { title: path.slice( cut + 1 ) , folder: true , children: [] , tooltip: path };
+        folders.set( path , node );
+        folderFor( cut < 0 ? "" : path.slice( 0 , cut ) ).push( node );
+      }
+      return folders.get( path ).children;
+    };
+    items.forEach( ( item ) => {
+      const path = item.path.startsWith( base ) ? item.path.slice( base.length ) : item.name;
+      const cut = path.lastIndexOf( "/" );
+      const parent = folderFor( cut < 0 ? "" : path.slice( 0 , cut ) );
+      if ( item.folder ) {
+        folderFor( path );
+        Object.assign( folders.get( path ) , { title: item.name , item: item , tooltip: item.path } );
+      } else {
+        parent.push( this.node( item ) );
+      }
+    } );
+    return top;
+  },
+
   async list( params ) {
-    // One folder's contents show names (the heading says where); a listing of
-    // everything below shows paths, since the rows come from many folders.
-    this.showPaths = params.recursive === "true";
-    const body = Dom.get( "sp-items-table" ).querySelector( "tbody" );
-    const page = await Pager.load( "sp-items-table" , "items" ,
-      ( offset ) => Api.request( "/api/sp/items?" + this.query( Object.assign( {} , params , offset ? { offset: offset } : {} ) ) ) ,
-      ( item ) => body.appendChild( this.row( item ) ) );
-    if ( !page ) return;
+    let result;
+    try {
+      result = await this.fetchAll( params );
+    } catch ( error ) {
+      App.showError( error.message );
+      return;
+    }
+    const target = result.first.target;
+    const nodes = params.recursive === "true"
+      ? this.nest( result.items , target.path )
+      : result.items.map( ( item ) => this.node( item ) );
+    const tree = this.tree();
+    await tree.load( nodes );
+    Dom.show( Dom.get( "sp-items-empty" ) , nodes.length === 0 );
+    Dom.show( Dom.get( "sp-tree" ) , nodes.length > 0 );
     const listing = Dom.get( "sp-listing-of" );
-    const name = page.target.path || page.target.name;
+    const name = target.path || target.name;
     Dom.text( listing , name ? I18n.get( "sharepoint.listing_of" ).replace( "{name}" , () => name ) : "" );
     Dom.show( listing , Boolean( name ) );
-    Dom.show( Dom.get( "sp-truncated" ) , page.truncated === true );
+    Dom.show( Dom.get( "sp-truncated" ) , result.first.truncated === true || result.more );
   },
 
   isPresentation( item ) {
-    return !item.folder && /\.(pptx|pptm|ppsx|potx)$/i.test( item.name );
+    return !item.folder && /\.(pptx|pptm|ppsx|potx)$/i.test( item.name || "" );
   },
 
-  // A folder lists what is in it. Its address becomes the target, read with
-  // the account that found it, so what is on screen says what is listed.
-  pathCell( item ) {
-    const label = ( this.showPaths ? item.path : item.name ) || item.name;
-    if ( !item.folder || this.safeUrl( item.web_url ) === "" ) {
-      return Dom.el( "td" , { class: "text-break" , children: [
-        Dom.el( "i" , { class: "bi " + ( item.folder ? "bi-folder" : "bi-file-earmark" ) + " me-1" , attrs: { "aria-hidden": "true" } } ),
-        Dom.el( "span" , { text: label } ),
-      ] } );
+  // Rows are recycled as the tree scrolls, so every cell is filled afresh.
+  renderRow( event ) {
+    const item = event.node.data.item;
+    const cells = event.renderColInfosById;
+    if ( !item ) {
+      Object.values( cells ).forEach( ( cell ) => Dom.swap( cell.elem ) );
+      return;
     }
-    return Dom.el( "td" , { class: "text-break" , children: [
-      Dom.el( "button" , {
-        class: "btn btn-link p-0 text-start text-break align-baseline",
-        attrs: { type: "button" , "data-key": "sp-folder-" + item.item_id , "data-no-track": "" , title: I18n.get( "sharepoint.folder_open" ).replace( "{name}" , () => item.name ) },
-        children: [
-          Dom.el( "i" , { class: "bi bi-folder me-1" , attrs: { "aria-hidden": "true" } } ),
-          Dom.el( "span" , { text: label } ),
-        ],
-        on: { click: () => this.openFolder( item ) },
-      } ),
-    ] } );
-  },
-
-  async openFolder( item ) {
-    Dom.get( "sp-target" ).value = item.web_url;
-    const select = Dom.get( "sp-account" );
-    if ( Array.from( select.options ).some( ( option ) => option.value === item.account ) ) select.value = item.account;
-    await this.list( this.params() );
-  },
-
-  row( item ) {
     const link = this.safeUrl( item.web_url );
-    const open = link === "" ? Dom.el( "span" , { text: "" } ) : Dom.el( "a" , {
-      attrs: {
-        href: link,
-        target: "_blank",
-        rel: "noopener noreferrer",
-        "aria-label": I18n.get( "sharepoint.open_link" ).replace( "{name}" , () => item.name ),
-        title: I18n.get( "sharepoint.open_link" ).replace( "{name}" , () => item.name ),
-        "data-no-track": "",
-      },
+    const label = I18n.get( "sharepoint.open_link" ).replace( "{name}" , () => item.name );
+    Dom.text( cells.size.elem , item.folder && !item.size ? "" : this.humanSize( item.size ) );
+    Dom.swap( cells.modified.elem , Dom.when( item.modified , "" ) );
+    Dom.swap( cells.open.elem , link === "" ? null : Dom.el( "a" , {
+      attrs: { href: link , target: "_blank" , rel: "noopener noreferrer" , "aria-label": label , title: label , "data-no-track": "" },
       children: [ Dom.el( "i" , { class: "bi bi-box-arrow-up-right" , attrs: { "aria-hidden": "true" } } ) ],
-    } );
-    const slides = this.isPresentation( item ) ? Dom.el( "button" , {
-      class: "btn btn-sm btn-outline-secondary text-nowrap",
+    } ) );
+    Dom.swap( cells.actions.elem , this.isPresentation( item ) ? Dom.el( "button" , {
+      class: "btn btn-sm btn-outline-secondary text-nowrap py-0",
       text: I18n.get( "sharepoint.slide_button" ),
       attrs: { type: "button" , "data-no-track": "" },
       on: { click: () => this.onSlides( item ) },
-    } ) : null;
-    return Dom.el( "tr" , { children: [
-      this.pathCell( item ),
-      Dom.el( "td" , { class: "text-nowrap" , text: this.humanSize( item.size ) } ),
-      Dom.el( "td" , { class: "text-nowrap" , children: [ Dom.when( item.modified , "" ) ] } ),
-      Dom.el( "td" , { children: [ open ] } ),
-      Dom.el( "td" , { children: slides ? [ slides ] : [] } ),
-    ] } );
+    } ) : null );
   },
 
   async onSlides( item ) {

@@ -786,3 +786,29 @@ body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-ins
     scroll-behavior: auto !important;
   }
 }
+
+/* The Browse screen's file tree (Wunderbaum, vendored). Its colours follow
+   the theme's, as the tables do, so every theme applies; the rest of its
+   palette is mixed from these by its own stylesheet. It scrolls inside a
+   fixed height because it only draws the rows in view. */
+#sp-tree.wunderbaum {
+  height: 65vh;
+  min-height: 18rem;
+  font-size: var(--bs-body-font-size);
+  border-width: 1px;
+  border-radius: var(--bs-border-radius);
+  --wb-font-stack: var(--bs-body-font-family);
+  --wb-node-text-color: var(--app-text);
+  --wb-background-color: var(--app-row-odd);
+  --wb-alternate-row-color: var(--app-row-even);
+  --wb-border-color: var(--app-border);
+  --wb-header-color: var(--app-nested);
+  --wb-grid-color: var(--app-border);
+  --wb-bg-highlight-color: var(--app-accent);
+  --wb-focus-border-color: var(--app-accent);
+  --wb-error-color: var(--bs-danger);
+  --wb-header-height: 32px;
+  --wb-col-padding-x: 0.5rem;
+}
+#sp-tree.wunderbaum div.wb-header span.wb-col { font-weight: 600; }
+#sp-tree.wunderbaum span.wb-col a { color: var(--bs-link-color); }

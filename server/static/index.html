@@ -12,6 +12,7 @@
        this app's overrides on top. -->
   <link rel="stylesheet" href="/vendor/bootstrap.min.css" />
   <link rel="stylesheet" href="/vendor/bootstrap-icons.min.css" />
+  <link rel="stylesheet" href="/vendor/wunderbaum/wunderbaum.css" />
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
@@ -737,20 +738,10 @@
               <h3 class="card-title" data-i18n="sharepoint.files_heading"></h3>
               <p id="sp-listing-of" class="small text-body-secondary text-break" hidden></p>
               <div id="sp-truncated" class="alert alert-warning" role="alert" data-i18n="sharepoint.truncated" hidden></div>
-              <div class="table-responsive">
-                <table id="sp-items-table" class="table table-hover align-middle mb-0" data-empty="sharepoint.files_empty">
-                  <thead>
-                    <tr>
-                      <th scope="col" data-i18n="sharepoint.table_path"></th>
-                      <th scope="col" data-i18n="sharepoint.table_size"></th>
-                      <th scope="col" data-i18n="sharepoint.table_modified"></th>
-                      <th scope="col" data-i18n="sharepoint.table_open"></th>
-                      <th scope="col" data-i18n="sharepoint.table_actions"></th>
-                    </tr>
-                  </thead>
-                  <tbody></tbody>
-                </table>
-              </div>
+              <!-- A Wunderbaum treegrid (vendored, see /vendor/README.md): folders
+                   open in place, their contents fetched when first opened. -->
+              <div id="sp-tree" class="wb-skeleton wb-initializing wb-fixed-col wb-alternate" hidden></div>
+              <p id="sp-items-empty" class="text-body-secondary mb-0" data-i18n="sharepoint.files_empty" hidden></p>
             </div>
           </section>
 
@@ -1620,6 +1611,7 @@
   -->
   <script src="/vendor/bootstrap.bundle.min.js"></script>
   <script src="/vendor/qrcode.js"></script>
+  <script src="/vendor/wunderbaum/wunderbaum.umd.min.js"></script>
   <script src="/js/dom.js"></script>
   <script src="/js/qr.js"></script>
   <script src="/js/login_links.js"></script>

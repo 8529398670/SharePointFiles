@@ -38,6 +38,7 @@ Commit what lands here. It is part of the app, not a build artifact.
 | `qrcode.js` | qrcode-generator 1.4.4 (MIT), for the two-factor setup screen |
 | `marked/marked.min.js` | marked 15.0.12 (MIT): Markdown to HTML for the /docs pages |
 | `dompurify/purify.min.js` | DOMPurify 3.2.6: sanitises that HTML before it touches the page |
+| `wunderbaum/wunderbaum.umd.min.js`, `wunderbaum/wunderbaum.css` | Wunderbaum 0.15.0 (MIT): the file tree on the Browse screen |
 
 The icon stylesheet loads its font from `fonts/` next to it, so keep that
 layout. To upgrade, delete these files and fetch the new version:
@@ -51,4 +52,6 @@ misc/vendor.sh https://cdnjs.cloudflare.com/ajax/libs/bootstrap-icons/1.13.1/fon
 misc/vendor.sh https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js qrcode.js
 misc/vendor.sh https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js marked/marked.min.js
 misc/vendor.sh https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js dompurify/purify.min.js
+misc/vendor.sh https://cdn.jsdelivr.net/npm/wunderbaum@0.15.0/dist/wunderbaum.umd.min.js wunderbaum/wunderbaum.umd.min.js
+misc/vendor.sh https://cdn.jsdelivr.net/npm/wunderbaum@0.15.0/dist/wunderbaum.css wunderbaum/wunderbaum.css
 ```
