@@ -16,7 +16,8 @@ overwritten (FileChangedError); pass force=True to overwrite anyway.
 """
 import base64
 import io
-from urllib.parse import quote, unquote
+import re
+from urllib.parse import quote, unquote, urlsplit
 
 from .auth import get_token
 from .config import Config
@@ -56,6 +57,35 @@ def _item_path(path):
     return quote(path.strip("/"), safe="/")
 
 
+def is_sharing_link(url):
+    """A link made by Share / Copy link (https://host/:p:/s/Site/Eab...?e=x), as opposed to the
+    plain path of a file or folder."""
+    parts = urlsplit(url)
+    return bool(parts.query) or bool(re.match(r"^/:[a-z]:/", parts.path or "", re.I))
+
+
+def share_id(url):
+    """The id Graph's /shares/{id}/driveItem resolves, for a sharing link or a plain URL.
+
+    A sharing link is encoded exactly as given: its ?e=... is part of it. A plain path URL is
+    normalized first, so one pasted with or without %20s resolves the same."""
+    url = url.strip()
+    if not is_sharing_link(url):
+        url = quote(unquote(url).rstrip("/"), safe=":/")
+    return "u!" + base64.urlsafe_b64encode(url.encode()).decode().rstrip("=")
+
+
+def match_remote(remotes, url):
+    """(remote name, path inside it) for the remote whose library URL is a prefix of url, else
+    None. remotes is {name: {web_url, ...}}, as in the config."""
+    url = unquote(url).rstrip("/")
+    for name, r in remotes.items():
+        base = unquote(r.get("web_url", "")).rstrip("/")
+        if base and url.lower().startswith(base.lower() + "/"):
+            return name, url[len(base) + 1:]
+    return None
+
+
 def resolve(target, path=None, config=None, account=None):
     """Return an SPFile for a SharePoint URL, 'remote:path', or (remote, path)."""
     cfg = _config(config)
@@ -67,18 +97,15 @@ def resolve(target, path=None, config=None, account=None):
         g = Graph(get_token(cfg, account or cfg.remote_account(target)))
         return SPFile(g, g.get(f"/drives/{r['drive_id']}/root:/{_item_path(path)}"))
 
-    url = unquote(target).rstrip("/")
-    for name, r in cfg.remotes.items():  # a remote whose library URL is a prefix of this one
-        base = unquote(r.get("web_url", "")).rstrip("/")
-        if base and url.lower().startswith(base.lower() + "/"):
-            g = Graph(get_token(cfg, account or cfg.remote_account(name)))
-            rel = url[len(base) + 1:]
-            return SPFile(g, g.get(f"/drives/{r['drive_id']}/root:/{_item_path(rel)}"))
+    hit = match_remote(cfg.remotes, target)
+    if hit:  # a remote whose library URL is a prefix of this one
+        name, rel = hit
+        g = Graph(get_token(cfg, account or cfg.remote_account(name)))
+        return SPFile(g, g.get(f"/drives/{cfg.remotes[name]['drive_id']}/root:/{_item_path(rel)}"))
 
     # No remote covers it: ask Graph to resolve the URL directly.
     g = Graph(get_token(cfg, account))
-    share_id = "u!" + base64.urlsafe_b64encode(quote(url, safe=":/").encode()).decode().rstrip("=")
-    return SPFile(g, g.get(f"/shares/{share_id}/driveItem"))
+    return SPFile(g, g.get(f"/shares/{share_id(target)}/driveItem"))
 
 
 def direct_url(ref):

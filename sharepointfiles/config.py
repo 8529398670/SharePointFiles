@@ -12,6 +12,8 @@ from pathlib import Path
 
 import yaml
 
+from .errors import SPFError
+
 DEFAULT_PATH = Path("config") / "config.yaml"
 REPO_PATH = Path(__file__).resolve().parent.parent / "config" / "config.yaml"
 
@@ -44,23 +46,41 @@ HEADER = """\
 """
 
 
+def parse_data(raw):
+    """Merge a loaded config.yaml over DEFAULTS. Returns (data, migrated).
+
+    Single-login configs kept the token in auth.refresh_token; that is moved to account
+    "default" (migrated=True), with every remote pinned to it so a later default moves nothing.
+    """
+    raw = raw or {}
+    if not isinstance(raw, dict):
+        raise SPFError("The config is not a YAML mapping", "invalid_config")
+    data = {}
+    for k, v in DEFAULTS.items():
+        got = raw.get(k) or {}
+        if not isinstance(got, dict):
+            raise SPFError(f"'{k}' in the config is not a mapping", "invalid_config")
+        data[k] = {**v, **got}
+    old_rt = data["auth"].pop("refresh_token", None)
+    if old_rt and not data["accounts"]:
+        data["accounts"]["default"] = {"username": "", "refresh_token": old_rt}
+        data["auth"]["default_account"] = "default"
+        for r in data["remotes"].values():
+            r.setdefault("account", "default")
+        return data, True
+    return data, False
+
+
 class Config:
     def __init__(self, path=None):
         path = path or default_path()
         self.path = Path(path)
         if not self.path.exists():
-            sys.exit(f"No config at {self.path}. Copy config/config.example.yaml there and fill in "
-                     f"auth.client_secret (rclone reveal {RCLONE_HIDDEN_SECRET}).")
-        data = yaml.safe_load(self.path.read_text(encoding="utf-8")) or {}
-        self.data = {k: {**v, **(data.get(k) or {})} for k, v in DEFAULTS.items()}
-
-        # Single-login configs kept the token in auth.refresh_token; move it to account "default".
-        old_rt = self.auth.pop("refresh_token", None)
-        if old_rt and not self.accounts:
-            self.accounts["default"] = {"username": "", "refresh_token": old_rt}
-            self.auth["default_account"] = "default"
-            for r in self.remotes.values():  # pin them, so changing the default later moves nothing
-                r.setdefault("account", "default")
+            raise SPFError(f"No config at {self.path}. Copy config/config.example.yaml there and fill in "
+                           f"auth.client_secret (rclone reveal {RCLONE_HIDDEN_SECRET}).", "no_config")
+        raw = yaml.safe_load(self.path.read_text(encoding="utf-8")) or {}
+        self.data, migrated = parse_data(raw)
+        if migrated:
             self.save()
             print(f"Moved the existing login to account [default] in {self.path}", file=sys.stderr)
 
@@ -80,9 +100,16 @@ class Config:
     def client_secret(self):
         s = str(self.auth.get("client_secret") or "").strip()
         if not s:
-            sys.exit(f"auth.client_secret is empty in {self.path}. "
-                     f"Set it to the output of: rclone reveal {RCLONE_HIDDEN_SECRET}")
+            raise SPFError(f"auth.client_secret is empty in {self.path}. "
+                           f"Set it to the output of: rclone reveal {RCLONE_HIDDEN_SECRET}",
+                           "no_client_secret")
         return s
+
+    def ms_app(self):
+        """The Microsoft app this config logs in with, for the functions in auth."""
+        from .auth import MSApp
+        return MSApp(self.auth["client_id"], self.client_secret, self.auth["tenant"],
+                     self.auth["scopes"])
 
     @property
     def rclone_conf(self):
@@ -112,15 +139,17 @@ class Config:
         if len(self.accounts) == 1:
             return next(iter(self.accounts))
         if not self.accounts:
-            sys.exit("No accounts. Run: sharepointfiles login <account-name>")
-        sys.exit(f"Several accounts and no default; pass --account NAME or run: "
-                 f"sharepointfiles account default <name>  ({', '.join(self.accounts)})")
+            raise SPFError("No accounts. Run: sharepointfiles login <account-name>", "no_account")
+        raise SPFError(f"Several accounts and no default; pass --account NAME or run: "
+                       f"sharepointfiles account default <name>  ({', '.join(self.accounts)})",
+                       "no_default_account")
 
     def account(self, name=None):
         name = self.account_name(name)
         a = self.accounts.get(name)
         if not a or not a.get("refresh_token"):
-            sys.exit(f"No login for account [{name}]. Run: sharepointfiles login {name}")
+            raise SPFError(f"No login for account [{name}]. Run: sharepointfiles login {name}",
+                           "no_account")
         return name, a
 
     def save_refresh(self, name, rt, username=None):
@@ -134,7 +163,7 @@ class Config:
 
     def set_default(self, name):
         if name not in self.accounts:
-            sys.exit(f"No account named [{name}]. Run: sharepointfiles accounts")
+            raise SPFError(f"No account named [{name}]. Run: sharepointfiles accounts", "no_account")
         self.auth["default_account"] = name
         self.save()
         print(f"Default account is now [{name}]")
@@ -145,10 +174,11 @@ class Config:
 
     def remove_account(self, name):
         if name not in self.accounts:
-            sys.exit(f"No account named [{name}]")
+            raise SPFError(f"No account named [{name}]", "no_account")
         used = self.remotes_of(name)
         if used:
-            sys.exit(f"Account [{name}] is used by remotes: {', '.join(used)}. Remove those first.")
+            raise SPFError(f"Account [{name}] is used by remotes: {', '.join(used)}. Remove those first.",
+                           "account_in_use")
         del self.accounts[name]
         if self.auth.get("default_account") == name:
             self.auth["default_account"] = next(iter(self.accounts), "")
@@ -159,7 +189,7 @@ class Config:
 
     def save_remote(self, name, drive, source, account):
         if name == "me":
-            sys.exit('"me" is reserved; pick another remote name')
+            raise SPFError('"me" is reserved; pick another remote name', "reserved_name")
         self.remotes[name] = {
             "account": account,
             "drive_type": drive.get("driveType", ""),
@@ -175,7 +205,7 @@ class Config:
     def get_remote(self, name):
         r = self.remotes.get(name)
         if not r:
-            sys.exit(f"No remote named [{name}]. Run: sharepointfiles remotes")
+            raise SPFError(f"No remote named [{name}]. Run: sharepointfiles remotes", "no_remote")
         return r
 
     def remote_account(self, name):
@@ -183,6 +213,6 @@ class Config:
 
     def remove_remote(self, name):
         if self.remotes.pop(name, None) is None:
-            sys.exit(f"No remote named [{name}]")
+            raise SPFError(f"No remote named [{name}]", "no_remote")
         self.save()
         print(f"Removed remote [{name}]")

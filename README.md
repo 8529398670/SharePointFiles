@@ -9,6 +9,14 @@ without downloading them, rclone-style.
 - Reads slide text through HTTP Range requests, so only the slide XML is fetched, never the whole file.
 - No rclone needed at runtime. Dependencies: `pyyaml`, `requests`.
 
+## Server
+
+`server/` is a web server built on this package. It holds the accounts and remotes, so other
+machines, scripts and agents need only an API key (HTTP or MCP), and it can read straight from
+a sharing link. It imports `sharepointfiles` from here and uses read-only scopes. Accounts come
+from this CLI's `config/config.yaml`, imported on its Microsoft accounts screen or with
+`scripts/run.sh manage sp-import ../config/config.yaml`. See [server/README.md](server/README.md).
+
 ## Setup
 
 ```bash

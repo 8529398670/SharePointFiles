@@ -1,0 +1,65 @@
+"""What the SharePoint routes share: the running SharePoint service, and the
+one mapping from the package's refusals (SPFError.reason) to an answer.
+Not a route module: nothing here is mounted.
+"""
+from __future__ import annotations
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+import requests
+import app.sp  # noqa: F401  (first: puts the sharepointfiles package on the path)
+from sharepointfiles.errors import SPFError
+from starlette.requests import Request
+
+from app.models import RestoreError, ms_accounts, sp_remotes
+from app.routes.helpers import Refused, restore_refusal
+from app.sp.service import SharePoint
+
+NOT_FOUND = {"no_account", "no_remote", "not_found"}
+CONFLICT = {"refresh_failed", "no_client_secret", "wrong_user", "account_in_use", "busy"}
+THROTTLED = {"throttled"}
+
+
+def get_sharepoint(request: Request) -> SharePoint:
+    return request.app.state.sharepoint
+
+
+def refusal(error: SPFError) -> Refused:
+    if error.reason in NOT_FOUND:
+        return Refused(404, error.message)
+    if error.reason in CONFLICT:
+        return Refused(409, error.message)
+    if error.reason in THROTTLED:
+        return Refused(429, error.message)
+    if error.reason == "graph_error":
+        return Refused.internal(error.message)
+    return Refused(400, error.message)
+
+
+@contextmanager
+def sp_errors() -> Iterator[None]:
+    """Every SharePoint call goes through this: a package refusal becomes its
+    status, a model's rule a 409 (or the restore answers), and a network
+    failure reaching Microsoft a 500 whose cause is in the log."""
+    try:
+        yield
+    except SPFError as error:
+        raise refusal(error) from None
+    except RestoreError as error:
+        raise restore_refusal(error) from None
+    except (ms_accounts.AccountError, sp_remotes.RemoteError) as error:
+        raise Refused(409, str(error)) from None
+    except requests.HTTPError as error:
+        status = error.response.status_code if error.response is not None else 0
+        if status in (401, 403, 404):
+            raise Refused(404, "not found, or this Microsoft account may not open it") from None
+        if status == 429 or status >= 500:
+            # Throttled, or busy past the retries: worth trying again, and an
+            # agent should be told so rather than "internal error".
+            raise Refused(429, f"SharePoint is busy (it answered {status}); try again in a minute") from None
+        print(f"[sharepoint] Microsoft answered {status}: {error}", flush=True)
+        raise Refused.internal(f"Microsoft answered {status}: {error}") from None
+    except requests.RequestException as error:
+        print(f"[sharepoint] reaching Microsoft failed: {error!r}", flush=True)
+        raise Refused.internal(f"reaching Microsoft failed: {error}") from None

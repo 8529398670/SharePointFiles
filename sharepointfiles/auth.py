@@ -1,35 +1,70 @@
 """OAuth against rclone's built-in OneDrive app: browser login, token refresh, rclone import.
 
-Each named account in the config has its own refresh token."""
+Each named account in the config has its own refresh token.
+
+The functions taking an MSApp touch no config file, so other programs (the server) can use
+them with accounts they store themselves; the ones taking a Config are the CLI's."""
 import base64
 import configparser
 import http.server
 import json
 import secrets
-import sys
 import urllib.parse
 import webbrowser
+from dataclasses import dataclass
 
 import requests
 
-
-def _base(cfg):
-    return f"https://login.microsoftonline.com/{cfg.auth['tenant']}/oauth2/v2.0"
+from .errors import SPFError
 
 
-def _redirect(cfg):
-    return f"http://localhost:{cfg.auth['redirect_port']}/"
+@dataclass(frozen=True)
+class MSApp:
+    """The Microsoft (Entra) app a login goes through, and the scopes it asks for."""
+    client_id: str
+    client_secret: str
+    tenant: str = "common"
+    scopes: str = "offline_access"
+
+    @property
+    def base(self):
+        return f"https://login.microsoftonline.com/{self.tenant}/oauth2/v2.0"
 
 
-def _token_request(cfg, **form):
-    r = requests.post(f"{_base(cfg)}/token", data={
-        "client_id": cfg.auth["client_id"], "client_secret": cfg.client_secret,
-        "scope": cfg.auth["scopes"], **form,
+def redirect_uri(port):
+    return f"http://localhost:{port}/"
+
+
+def token_request(app, **form):
+    """POST to the token endpoint. Returns Microsoft's JSON reply, error or not."""
+    r = requests.post(f"{app.base}/token", data={
+        "client_id": app.client_id, "client_secret": app.client_secret,
+        "scope": app.scopes, **form,
     }, timeout=60)
     try:
         return r.json()
     except ValueError:
         return {"error": f"HTTP {r.status_code}", "error_description": r.text[:200]}
+
+
+def refresh(app, refresh_token):
+    """Trade a refresh token for {access_token, refresh_token?, expires_in, ...} or {error, ...}."""
+    return token_request(app, grant_type="refresh_token", refresh_token=refresh_token)
+
+
+def authorize_url(app, redirect, state, prompt="select_account"):
+    return f"{app.base}/authorize?" + urllib.parse.urlencode({
+        "client_id": app.client_id, "response_type": "code", "redirect_uri": redirect,
+        "scope": app.scopes, "state": state, "prompt": prompt,
+    })
+
+
+def exchange_code(app, code, redirect):
+    return token_request(app, grant_type="authorization_code", code=code, redirect_uri=redirect)
+
+
+def _redirect(cfg):
+    return redirect_uri(cfg.auth["redirect_port"])
 
 
 def token_username(access_token):
@@ -46,8 +81,8 @@ def _check_user(cfg, account, username):
     """Refuse a token for a different user than the one this account was logged in as."""
     known = cfg.accounts.get(account, {}).get("username")
     if known and username and known.lower() != username.lower():
-        sys.exit(f"Account [{account}] is {known}, but this login is {username}. "
-                 f"Use another account name, e.g.: sharepointfiles login <new-name>")
+        raise SPFError(f"Account [{account}] is {known}, but this login is {username}. "
+                       f"Use another account name, e.g.: sharepointfiles login <new-name>", "wrong_user")
 
 
 def login(cfg, account):
@@ -65,12 +100,9 @@ def login(cfg, account):
         def log_message(self, *a):
             pass
 
-    cfg.client_secret  # fail before opening the browser if it is missing
+    app = cfg.ms_app()  # fails before opening the browser if the client secret is missing
     srv = http.server.HTTPServer(("localhost", int(cfg.auth["redirect_port"])), H)
-    url = f"{_base(cfg)}/authorize?" + urllib.parse.urlencode({
-        "client_id": cfg.auth["client_id"], "response_type": "code", "redirect_uri": _redirect(cfg),
-        "scope": cfg.auth["scopes"], "state": state, "prompt": "select_account",
-    })
+    url = authorize_url(app, _redirect(cfg), state)
     print("Opening browser. If it does not open, go to:\n" + url)
     webbrowser.open(url)
     while "code" not in got and "error" not in got:
@@ -79,8 +111,7 @@ def login(cfg, account):
     if got.get("state") != state or "code" not in got:
         raise RuntimeError(got)
 
-    t = _token_request(cfg, grant_type="authorization_code", code=got["code"],
-                       redirect_uri=_redirect(cfg))
+    t = exchange_code(app, got["code"], _redirect(cfg))
     if "refresh_token" not in t:
         raise RuntimeError(t)
     user = token_username(t.get("access_token", ""))
@@ -92,10 +123,10 @@ def login(cfg, account):
 def get_token(cfg, account=None):
     account, a = cfg.account(account)
     old_rt = a["refresh_token"]
-    t = _token_request(cfg, grant_type="refresh_token", refresh_token=old_rt)
+    t = refresh(cfg.ms_app(), old_rt)
     if "access_token" not in t:
-        sys.exit(f"Refresh failed for account [{account}], run: sharepointfiles login {account}\n"
-                 f"{t.get('error_description', t)}")
+        raise SPFError(f"Refresh failed for account [{account}], run: sharepointfiles login {account}\n"
+                       f"{t.get('error_description', t)}", "refresh_failed")
     new_rt = t.get("refresh_token")
     user = "" if a.get("username") else token_username(t["access_token"])
     if (new_rt and new_rt != old_rt) or user:
@@ -109,17 +140,17 @@ def import_rclone(cfg, remote, account=None):
     c = configparser.ConfigParser()
     c.read(p)
     if remote not in c:
-        sys.exit(f"No [{remote}] in {p}")
+        raise SPFError(f"No [{remote}] in {p}", "no_remote")
     s = c[remote]
     if s.get("type") != "onedrive" or not s.get("drive_id"):
-        sys.exit(f"[{remote}] is not a onedrive remote with a drive_id")
+        raise SPFError(f"[{remote}] is not a onedrive remote with a drive_id", "invalid_remote")
     account = account or cfg.auth.get("default_account") or "default"
     cfg.save_remote(remote, {"id": s["drive_id"], "driveType": s.get("drive_type", "")},
                     source=f"rclone:{remote}", account=account)
 
     # Only take rclone's token if it still works, so a dead one never replaces a good one.
     rt = json.loads(s.get("token", "{}")).get("refresh_token")
-    t = _token_request(cfg, grant_type="refresh_token", refresh_token=rt) if rt else {}
+    t = refresh(cfg.ms_app(), rt) if rt else {}
     logged_in = bool(cfg.accounts.get(account, {}).get("refresh_token"))
     user = token_username(t.get("access_token", ""))
     known = cfg.accounts.get(account, {}).get("username")

@@ -1,0 +1,10 @@
+# Written by the skill that scaffolded this app; `webserver-upgrade` reads and
+# updates it. Commit it: it is how an update knows where this app started.
+skill: python-webserver
+commit: bf763ee3247ba12fdf6eea7b95198607f439065e
+project_name: "SharePointFiles Server"
+slug: sharepointfiles-server
+port: 21014
+features: [files, api_keys, mcp, webhooks, invite_links, passwords, two_factor, metrics, backups]
+pruned: []
+tests: false
