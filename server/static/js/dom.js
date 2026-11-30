@@ -766,6 +766,87 @@ const Dom = {
     return holder;
   },
 
+  // A right-click menu at x, y (viewport pixels). items are { icon, text, run }
+  // or "divider"; text goes through textContent. Only one is open at a time.
+  // It closes on Escape, a click elsewhere, scrolling, resizing or leaving the
+  // window, and after an item runs; the focus goes back to returnFocus.
+  contextMenu( x , y , items , options ) {
+    const settings = options || {};
+    this.closeContextMenu();
+    const buttons = [];
+    const list = this.el( "ul" , {
+      class: "dropdown-menu show app-context-menu",
+      attrs: { role: "menu" , "aria-label": settings.label || "" },
+      children: items.filter( Boolean ).map( ( item ) => {
+        if ( item === "divider" ) return this.el( "li" , { attrs: { role: "separator" } , children: [ this.el( "hr" , { class: "dropdown-divider" } ) ] } );
+        const button = this.el( "button" , {
+          class: "dropdown-item",
+          attrs: { type: "button" , role: "menuitem" , tabindex: "-1" , "data-no-track": "" },
+          children: [
+            this.el( "i" , { class: "bi " + ( item.icon || "bi-dot" ) + " me-2" , attrs: { "aria-hidden": "true" } } ),
+            this.el( "span" , { text: item.text } ),
+          ],
+        } );
+        button.addEventListener( "click" , () => {
+          this.closeContextMenu();
+          item.run();
+        } );
+        buttons.push( button );
+        return this.el( "li" , { attrs: { role: "none" } , children: [ button ] } );
+      } ),
+    } );
+    document.body.appendChild( list );
+    const box = list.getBoundingClientRect();
+    list.style.left = Math.max( 4 , Math.min( x , window.innerWidth - box.width - 4 ) ) + "px";
+    list.style.top = Math.max( 4 , Math.min( y , window.innerHeight - box.height - 4 ) ) + "px";
+
+    const close = () => this.closeContextMenu();
+    const outside = ( event ) => { if ( !list.contains( event.target ) ) close(); };
+    const keys = ( event ) => {
+      const at = buttons.indexOf( document.activeElement );
+      if ( event.key === "Escape" || event.key === "Tab" ) {
+        event.preventDefault();
+        close();
+      } else if ( event.key === "ArrowDown" || event.key === "ArrowUp" ) {
+        event.preventDefault();
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        buttons[ ( at + step + buttons.length ) % buttons.length ].focus();
+      } else if ( event.key === "Home" || event.key === "End" ) {
+        event.preventDefault();
+        buttons[ event.key === "Home" ? 0 : buttons.length - 1 ].focus();
+      }
+    };
+    // On the document, so Escape works wherever the focus went.
+    document.addEventListener( "keydown" , keys , true );
+    list.addEventListener( "contextmenu" , ( event ) => event.preventDefault() );
+    // On the next turn, so the click or key that opened it does not close it.
+    setTimeout( () => {
+      document.addEventListener( "pointerdown" , outside , true );
+      window.addEventListener( "scroll" , close , true );
+      window.addEventListener( "resize" , close );
+      window.addEventListener( "blur" , close );
+    } );
+    this.openMenu = { list: list , returnFocus: settings.returnFocus , off: () => {
+      document.removeEventListener( "pointerdown" , outside , true );
+      document.removeEventListener( "keydown" , keys , true );
+      window.removeEventListener( "scroll" , close , true );
+      window.removeEventListener( "resize" , close );
+      window.removeEventListener( "blur" , close );
+    } };
+    if ( buttons.length ) buttons[ 0 ].focus( { preventScroll: true } );
+    return list;
+  },
+
+  closeContextMenu() {
+    const open = this.openMenu;
+    if ( !open ) return;
+    this.openMenu = null;
+    open.off();
+    const hadFocus = open.list.contains( document.activeElement );
+    open.list.remove();
+    if ( hadFocus && open.returnFocus ) open.returnFocus.focus( { preventScroll: true } );
+  },
+
   // A status pill for a table cell. tone is a Bootstrap color name:
   // "success", "secondary", "warning", "danger".
   badge( text , tone ) {

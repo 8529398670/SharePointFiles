@@ -984,6 +984,18 @@ sharepoint:
   slides_heading: "Slide text: {name}"
   slide_number: "Slide {number}"
   slides_empty: "This presentation has no text."
+  menu_label: "Actions for {name}"
+  menu_open: "Open in SharePoint"
+  menu_slides: "Show slide text"
+  menu_expand: "Expand folder"
+  menu_collapse: "Collapse folder"
+  menu_browse: "Browse this folder"
+  menu_reload: "Reload folder"
+  menu_copy_link: "Copy link"
+  menu_copy_path: "Copy path"
+  menu_copy_name: "Copy name"
+  menu_copy_curl: "Copy API command"
+  menu_copy_failed: "This browser would not copy it."
   copy_text: "Copy text"
 
   # Remotes

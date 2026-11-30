@@ -120,10 +120,24 @@ const SpBrowse = {
     if ( this.wb ) return this.wb;
     const element = Dom.get( "sp-tree" );
     Dom.show( element , true );
+    const columns = [
+      { id: "*" , title: I18n.get( "sharepoint.table_name" ) , width: "*" , minWidth: "220px" , sortable: true },
+      { id: "size" , title: I18n.get( "sharepoint.table_size" ) , width: "90px" , classes: "wb-helper-end" , sortable: true },
+      { id: "modified" , title: I18n.get( "sharepoint.table_modified" ) , width: "130px" , sortable: true },
+      { id: "open" , title: I18n.get( "sharepoint.table_open" ) , width: "60px" , classes: "wb-helper-center" , resizable: false },
+      { id: "actions" , title: I18n.get( "sharepoint.table_actions" ) , width: "110px" , resizable: false },
+    ];
+    const widths = this.savedWidths();
+    columns.forEach( ( column ) => {
+      if ( widths[ column.id ] ) column.customWidthPx = widths[ column.id ];
+    } );
     this.wb = new mar10.Wunderbaum( {
       element: element,
       id: "sp-tree",
       header: true,
+      columnsResizable: true,
+      columnsSortable: false,
+      sortFoldersFirst: ( node ) => Boolean( node.data.dir ),
       iconMap: "bootstrap",
       rowHeightPx: 30,
       // A folder not yet opened is still just a folder, not the link icon
@@ -131,23 +145,187 @@ const SpBrowse = {
       icon: ( event ) => event.node.lazy && !event.node.expanded ? "bi bi-folder2" : undefined,
       source: [],
       strings: { loading: I18n.get( "sharepoint.folder_loading" ) , noData: I18n.get( "sharepoint.files_empty" ) },
-      columns: [
-        { id: "*" , title: I18n.get( "sharepoint.table_name" ) , width: "*" , minWidth: "220px" },
-        { id: "size" , title: I18n.get( "sharepoint.table_size" ) , width: "90px" , classes: "wb-helper-end" },
-        { id: "modified" , title: I18n.get( "sharepoint.table_modified" ) , width: "130px" },
-        { id: "open" , title: I18n.get( "sharepoint.table_open" ) , width: "60px" , classes: "wb-helper-center" },
-        { id: "actions" , title: I18n.get( "sharepoint.table_actions" ) , width: "110px" },
-      ],
+      columns: columns,
+      buttonClick: ( event ) => {
+        if ( event.command === "sort" ) this.sortBy( event.info.colId );
+      },
       lazyLoad: ( event ) => this.loadFolder( event.node.data.item ),
       render: ( event ) => this.renderRow( event ),
       dblclick: ( event ) => this.openNode( event.node ),
       keydown: ( event ) => {
+        const key = event.event;
+        if ( event.node && ( key.key === "ContextMenu" || ( key.shiftKey && key.key === "F10" ) ) ) {
+          // Stops the browser's own contextmenu event that would follow.
+          key.preventDefault();
+          const row = element.querySelector( "div.wb-row.wb-active" ) || element;
+          const box = row.getBoundingClientRect();
+          this.showMenu( event.node , box.left + 24 , box.bottom );
+          return false;
+        }
         if ( event.eventName !== "Enter" || !this.isPresentation( event.node.data.item || {} ) ) return;
         this.openNode( event.node );
         return false;
       },
     } );
+    // A right-click on a row opens its menu. The menu key and Shift+F10 can
+    // arrive here instead of keydown, aimed at the tree rather than a row:
+    // then the active row's menu opens under it.
+    element.addEventListener( "contextmenu" , ( event ) => {
+      const onRow = event.target.closest( "div.wb-row" );
+      const node = onRow ? mar10.Wunderbaum.getNode( event ) : this.wb.getActiveNode();
+      if ( !node || ( !onRow && event.target.closest( "div.wb-header" ) ) ) return;
+      event.preventDefault();
+      if ( onRow ) {
+        node.setActive();
+        this.showMenu( node , event.clientX , event.clientY );
+        return;
+      }
+      const row = element.querySelector( "div.wb-row.wb-active" ) || element;
+      const box = row.getBoundingClientRect();
+      this.showMenu( node , box.left + 24 , box.bottom );
+    } );
+    // Wunderbaum says nothing when a column is dragged wider, so the widths
+    // are saved whenever a press inside the tree ends.
+    element.addEventListener( "pointerup" , () => setTimeout( () => this.saveWidths() ) );
     return this.wb;
+  },
+
+  // Column widths dragged by hand, kept in this browser.
+  widthsKey: "sp-tree-widths",
+
+  savedWidths() {
+    try {
+      const saved = JSON.parse( localStorage.getItem( this.widthsKey ) || "{}" );
+      return saved && typeof saved === "object" ? saved : {};
+    } catch ( error ) {
+      localStorage.removeItem( this.widthsKey );
+      return {};
+    }
+  },
+
+  saveWidths() {
+    if ( !this.wb ) return;
+    const widths = {};
+    this.wb.columns.forEach( ( column ) => {
+      if ( column.customWidthPx ) widths[ column.id ] = Math.round( column.customWidthPx );
+    } );
+    try {
+      localStorage.setItem( this.widthsKey , JSON.stringify( widths ) );
+    } catch ( error ) {
+      // Storage is full or blocked: the widths last until the page closes.
+    }
+  },
+
+  // The column and order the tree is sorted by, or null for the listing's
+  // own order.
+  sorted: null,
+
+  // What a column sorts on, for a node (title, data) or a plain node object.
+  sortValue( colId , item , title ) {
+    if ( colId === "size" ) return item ? Number( item.size ) || 0 : 0;
+    if ( colId === "modified" ) return item && item.modified ? item.modified : "";
+    return String( title || "" ).toLowerCase();
+  },
+
+  // A header's sort button: ascending, descending, then the listing's order.
+  // Wunderbaum turns the column's icon; seq is each row's place in the listing.
+  sortBy( colId ) {
+    const column = this.wb.columns.find( ( col ) => col.id === colId );
+    const next = { asc: "desc" , desc: undefined }[ column.sortOrder ] || ( column.sortOrder ? undefined : "asc" );
+    this.wb.sort( {
+      colId: colId,
+      order: next,
+      updateColInfo: true,
+      key: next ? ( node ) => this.sortValue( colId , node.data.item , node.title ) : ( node ) => node.data.seq || 0,
+    } );
+    this.sorted = next ? { colId: colId , order: next } : null;
+  },
+
+  // A folder's children as they arrive, in the tree's current order.
+  sortPlain( nodes ) {
+    if ( !this.sorted ) return nodes;
+    const { colId , order } = this.sorted;
+    const sign = order === "desc" ? -1 : 1;
+    return nodes.slice().sort( ( a , b ) => {
+      if ( Boolean( a.dir ) !== Boolean( b.dir ) ) return a.dir ? -1 : 1;
+      const x = this.sortValue( colId , a.item , a.title );
+      const y = this.sortValue( colId , b.item , b.title );
+      return x === y ? 0 : ( x > y ? sign : -sign );
+    } );
+  },
+
+  // The right-click menu for a row: what can be done with that file or folder.
+  // Folders the listing only implied (no item) get what their path allows.
+  showMenu( node , x , y ) {
+    const item = node.data.item;
+    const name = node.title;
+    const path = item ? item.path : node.tooltip || "";
+    const link = item ? this.safeUrl( item.web_url ) : "";
+    const isFolder = Boolean( node.data.dir );
+    const t = ( key ) => I18n.get( "sharepoint." + key );
+    const items = [
+      link !== "" && { icon: "bi-box-arrow-up-right" , text: t( "menu_open" ) , run: () => window.open( link , "_blank" , "noopener,noreferrer" ) },
+      item && this.isPresentation( item ) && { icon: "bi-file-earmark-slides" , text: t( "menu_slides" ) , run: () => this.onSlides( item ) },
+      isFolder && { icon: node.expanded ? "bi-folder2" : "bi-folder2-open" , text: t( node.expanded ? "menu_collapse" : "menu_expand" ) , run: () => node.setExpanded( !node.expanded ) },
+      isFolder && link !== "" && { icon: "bi-arrow-return-right" , text: t( "menu_browse" ) , run: () => this.browseInto( item ) },
+      isFolder && node.lazy && Array.isArray( node.children ) && { icon: "bi-arrow-clockwise" , text: t( "menu_reload" ) , run: () => this.reloadFolder( node ) },
+      "divider",
+      link !== "" && { icon: "bi-link-45deg" , text: t( "menu_copy_link" ) , run: () => this.copy( link ) },
+      path !== "" && { icon: "bi-signpost" , text: t( "menu_copy_path" ) , run: () => this.copy( path ) },
+      { icon: "bi-input-cursor-text" , text: t( "menu_copy_name" ) , run: () => this.copy( name ) },
+      link !== "" && { icon: "bi-terminal" , text: t( "menu_copy_curl" ) , run: () => this.copy( this.curlFor( { target: link , account: item.account } ) ) },
+    ].filter( Boolean );
+    // No divider at the top when the first group is empty.
+    if ( items[ 0 ] === "divider" ) items.shift();
+    Dom.contextMenu( x , y , items , {
+      label: t( "menu_label" ).replace( "{name}" , () => name ),
+      returnFocus: this.wb.element,
+    } );
+  },
+
+  // Makes a folder the listing's root, as if its address were typed in.
+  async browseInto( item ) {
+    Dom.get( "sp-target" ).value = item.web_url;
+    if ( item.account ) {
+      const select = Dom.get( "sp-account" );
+      if ( Array.from( select.options ).some( ( option ) => option.value === item.account ) ) select.value = item.account;
+    }
+    await this.list( this.params() );
+  },
+
+  // Fetches an opened folder's contents again.
+  async reloadFolder( node ) {
+    node.resetLazy();
+    await node.setExpanded( true );
+  },
+
+  // The curl line that lists params, as the form's curl button gives it.
+  curlFor( params ) {
+    const url = window.location.origin + "/api/sp/items?" + this.query( params );
+    return I18n.get( "sharepoint.curl_template" ).replace( "{url}" , () => url );
+  },
+
+  // The clipboard where the browser allows it. Over plain http there is no
+  // clipboard API, so the text is copied from a field made for the moment.
+  async copy( text ) {
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText( text );
+      copied = true;
+    } catch ( error ) {
+      const field = Dom.el( "textarea" , { class: "visually-hidden" , attrs: { readonly: "" , "aria-hidden": "true" } } );
+      field.value = text;
+      document.body.appendChild( field );
+      field.select();
+      try {
+        copied = document.execCommand( "copy" );
+      } catch ( ignored ) {
+        copied = false;
+      }
+      field.remove();
+    }
+    Dom.toast( I18n.get( copied ? "ui.copied" : "sharepoint.menu_copy_failed" ) , copied ? "ok" : "error" );
+    return copied;
   },
 
   // A presentation's slides, from a double-click or Enter on its row.
@@ -162,15 +340,17 @@ const SpBrowse = {
     const ext = Dom.get( "sp-ext" ).value.trim();
     if ( ext !== "" ) params.ext = ext;
     const result = await this.fetchAll( params );
-    return result.items.map( ( child ) => this.node( child ) );
+    return this.sortPlain( result.items.map( ( child , index ) => this.node( child , index ) ) );
   },
 
   // One item as a tree node. Its data rides along in data.item for the
   // columns; the title is set with textContent by Wunderbaum.
-  node( item ) {
-    const node = { title: item.name , item: item , tooltip: item.path };
+  // seq is its place in the listing, for going back to that order.
+  node( item , seq ) {
+    const node = { title: item.name , item: item , tooltip: item.path , seq: seq || 0 };
     if ( item.folder ) {
       node.folder = true;
+      node.dir = true;
       if ( this.safeUrl( item.web_url ) !== "" ) node.lazy = true;
       else node.children = [];
     } else if ( this.isPresentation( item ) ) {
@@ -190,13 +370,13 @@ const SpBrowse = {
       if ( path === "" ) return top;
       if ( !folders.has( path ) ) {
         const cut = path.lastIndexOf( "/" );
-        const node = { title: path.slice( cut + 1 ) , folder: true , children: [] , tooltip: path };
+        const node = { title: path.slice( cut + 1 ) , folder: true , dir: true , children: [] , tooltip: path , seq: folders.size };
         folders.set( path , node );
         folderFor( cut < 0 ? "" : path.slice( 0 , cut ) ).push( node );
       }
       return folders.get( path ).children;
     };
-    items.forEach( ( item ) => {
+    items.forEach( ( item , index ) => {
       const path = item.path.startsWith( base ) ? item.path.slice( base.length ) : item.name;
       const cut = path.lastIndexOf( "/" );
       const parent = folderFor( cut < 0 ? "" : path.slice( 0 , cut ) );
@@ -204,7 +384,7 @@ const SpBrowse = {
         folderFor( path );
         Object.assign( folders.get( path ) , { title: item.name , item: item , tooltip: item.path } );
       } else {
-        parent.push( this.node( item ) );
+        parent.push( this.node( item , index ) );
       }
     } );
     return top;
@@ -221,9 +401,14 @@ const SpBrowse = {
     const target = result.first.target;
     const nodes = params.recursive === "true"
       ? this.nest( result.items , target.path )
-      : result.items.map( ( item ) => this.node( item ) );
+      : result.items.map( ( item , index ) => this.node( item , index ) );
     const tree = this.tree();
     await tree.load( nodes );
+    // A new listing keeps the order the reader chose.
+    if ( this.sorted ) {
+      const { colId , order } = this.sorted;
+      tree.sort( { colId: colId , order: order , updateColInfo: true , key: ( node ) => this.sortValue( colId , node.data.item , node.title ) } );
+    }
     Dom.show( Dom.get( "sp-items-empty" ) , nodes.length === 0 );
     Dom.show( Dom.get( "sp-tree" ) , nodes.length > 0 );
     const listing = Dom.get( "sp-listing-of" );
@@ -312,9 +497,8 @@ const SpBrowse = {
       Dom.toast( I18n.get( "sharepoint.no_target" ) , "error" );
       return;
     }
-    const url = window.location.origin + "/api/sp/items?" + this.query( params );
     const field = Dom.get( "sp-curl" );
-    field.value = I18n.get( "sharepoint.curl_template" ).replace( "{url}" , () => url );
+    field.value = this.curlFor( params );
     Dom.show( field , true );
     try {
       await navigator.clipboard.writeText( field.value );
