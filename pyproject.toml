@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "SharePointFiles"
+version = "0.2.0"
+description = "rclone-style OneDrive/SharePoint walker that reads .pptx text without full downloads"
+requires-python = ">=3.9"
+dependencies = ["pyyaml", "requests"]
+
+[project.scripts]
+sharepointfiles = "sharepointfiles.cli:main"
+
+[tool.setuptools]
+packages = ["sharepointfiles"]

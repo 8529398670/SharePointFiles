@@ -31,3 +31,6 @@ $RECYCLE.BIN/
 .#*
 \#*\#
 *.sublime-workspace
+.venv/
+__pycache__/
+*.egg-info/
