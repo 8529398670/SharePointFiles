@@ -1,9 +1,10 @@
 """All user settings live in one YAML file, ./config/config.yaml by default.
 
 Layout:
-  auth:     client_id, client_secret, tenant, redirect_port, scopes, refresh_token
+  auth:     client_id, client_secret, tenant, redirect_port, scopes, default_account
+  accounts: {name: {username, refresh_token}}
   rclone:   config_path
-  remotes:  {name: {drive_type, drive_id, name, web_url, source}}
+  remotes:  {name: {account, drive_type, drive_id, name, web_url, source}}
 """
 import os
 import sys
@@ -22,8 +23,9 @@ DEFAULTS = {
         "redirect_port": 53682,
         "scopes": "Files.Read Files.ReadWrite Files.Read.All Files.ReadWrite.All "
                   "Sites.Read.All offline_access",
-        "refresh_token": "",
+        "default_account": "",
     },
+    "accounts": {},
     "rclone": {
         "config_path": "~/.config/rclone/rclone.conf",
     },
@@ -31,7 +33,7 @@ DEFAULTS = {
 }
 
 HEADER = """\
-# SharePointFiles configuration. sharepointfiles rewrites this file when the login token rotates,
+# SharePointFiles configuration. sharepointfiles rewrites this file when a login token rotates,
 # so comments added here are not kept; see config.example.yaml for field notes.
 """
 
@@ -45,9 +47,23 @@ class Config:
         data = yaml.safe_load(self.path.read_text(encoding="utf-8")) or {}
         self.data = {k: {**v, **(data.get(k) or {})} for k, v in DEFAULTS.items()}
 
+        # Single-login configs kept the token in auth.refresh_token; move it to account "default".
+        old_rt = self.auth.pop("refresh_token", None)
+        if old_rt and not self.accounts:
+            self.accounts["default"] = {"username": "", "refresh_token": old_rt}
+            self.auth["default_account"] = "default"
+            for r in self.remotes.values():  # pin them, so changing the default later moves nothing
+                r.setdefault("account", "default")
+            self.save()
+            print(f"Moved the existing login to account [default] in {self.path}", file=sys.stderr)
+
     @property
     def auth(self):
         return self.data["auth"]
+
+    @property
+    def accounts(self):
+        return self.data["accounts"]
 
     @property
     def remotes(self):
@@ -78,14 +94,67 @@ class Config:
         os.chmod(tmp, 0o600)  # in case tmp already existed with looser permissions
         os.replace(tmp, self.path)
 
-    def save_refresh(self, rt):
-        self.auth["refresh_token"] = rt
+    # --- accounts ---
+
+    def account_name(self, name=None):
+        """Resolve an account name: the one given, else the default, else the only account."""
+        if name:
+            return name
+        if self.auth.get("default_account"):
+            return self.auth["default_account"]
+        if len(self.accounts) == 1:
+            return next(iter(self.accounts))
+        if not self.accounts:
+            sys.exit("No accounts. Run: sharepointfiles login <account-name>")
+        sys.exit(f"Several accounts and no default; pass --account NAME or run: "
+                 f"sharepointfiles account default <name>  ({', '.join(self.accounts)})")
+
+    def account(self, name=None):
+        name = self.account_name(name)
+        a = self.accounts.get(name)
+        if not a or not a.get("refresh_token"):
+            sys.exit(f"No login for account [{name}]. Run: sharepointfiles login {name}")
+        return name, a
+
+    def save_refresh(self, name, rt, username=None):
+        a = self.accounts.setdefault(name, {"username": "", "refresh_token": ""})
+        a["refresh_token"] = rt
+        if username:
+            a["username"] = username
+        if not self.auth.get("default_account"):
+            self.auth["default_account"] = name
         self.save()
 
-    def save_remote(self, name, drive, source):
+    def set_default(self, name):
+        if name not in self.accounts:
+            sys.exit(f"No account named [{name}]. Run: sharepointfiles accounts")
+        self.auth["default_account"] = name
+        self.save()
+        print(f"Default account is now [{name}]")
+
+    def remotes_of(self, name):
+        default = self.auth.get("default_account")
+        return [r for r, v in self.remotes.items() if (v.get("account") or default) == name]
+
+    def remove_account(self, name):
+        if name not in self.accounts:
+            sys.exit(f"No account named [{name}]")
+        used = self.remotes_of(name)
+        if used:
+            sys.exit(f"Account [{name}] is used by remotes: {', '.join(used)}. Remove those first.")
+        del self.accounts[name]
+        if self.auth.get("default_account") == name:
+            self.auth["default_account"] = next(iter(self.accounts), "")
+        self.save()
+        print(f"Removed account [{name}]")
+
+    # --- remotes ---
+
+    def save_remote(self, name, drive, source, account):
         if name == "me":
             sys.exit('"me" is reserved; pick another remote name')
         self.remotes[name] = {
+            "account": account,
             "drive_type": drive.get("driveType", ""),
             "drive_id": drive["id"],
             "name": drive.get("name", ""),
@@ -93,13 +162,17 @@ class Config:
             "source": source,
         }
         self.save()
-        print(f"Saved remote [{name}]: {drive.get('driveType', '?')} {drive.get('name', '')}")
+        print(f"Saved remote [{name}] on account [{account}]: "
+              f"{drive.get('driveType', '?')} {drive.get('name', '')}")
 
     def get_remote(self, name):
         r = self.remotes.get(name)
         if not r:
             sys.exit(f"No remote named [{name}]. Run: sharepointfiles remotes")
         return r
+
+    def remote_account(self, name):
+        return self.get_remote(name).get("account") or self.account_name()
 
     def remove_remote(self, name):
         if self.remotes.pop(name, None) is None:

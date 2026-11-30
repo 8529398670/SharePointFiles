@@ -3,7 +3,8 @@
 Walk SharePoint and OneDrive libraries from Python and read the text of `.pptx` files
 without downloading them, rclone-style.
 
-- Logs in once with a browser; the token is refreshed and saved on every run.
+- Logs in once per account with a browser; tokens are refreshed and saved on every run.
+- Several accounts (logins) side by side; each remote remembers which account it uses.
 - Named remotes, like rclone: one SharePoint library or a personal OneDrive each.
 - Reads slide text through HTTP Range requests, so only the slide XML is fetched, never the whole file.
 - No rclone needed at runtime. Dependencies: `pyyaml`, `requests`.
@@ -25,12 +26,40 @@ rclone reveal _JUdzh3LnKNqSPcf4Wu5fgMFIQOI8glZu_akYgR8yf6egowNBg-R
 Then log in (opens a browser):
 
 ```bash
-.venv/bin/sharepointfiles login
+.venv/bin/sharepointfiles login wright
 ```
 
-The token is saved in `config/config.yaml` and renewed on every run. It only expires
+`wright` is the account name; pick any. The token is saved in `config/config.yaml` and renewed on every run. It only expires
 after about 90 days without use, or if the account's sessions are revoked; then run
-`login` again.
+`login <account>` again.
+
+## Accounts
+
+Each login is a named account with its own token. Log in to as many as you need; the browser
+asks which Microsoft user to use:
+
+```bash
+sharepointfiles login wright        # first login becomes the default account
+sharepointfiles login personal      # another user or tenant
+sharepointfiles accounts            # list them (* = default)
+sharepointfiles account default personal
+sharepointfiles account rm personal # only when no remote uses it
+```
+
+`--account NAME` (before the command) picks the account for `login`, `import`, `remote add`,
+`ls me`, `ls <host> <site-path>` and `pptx`; without it the default account is used.
+Remotes remember the account they were added with, so `ls <remote>` needs no flag:
+
+```bash
+sharepointfiles --account personal remote add Photos me
+sharepointfiles ls Photos .pptx
+```
+
+Logging in again to an existing account renews its token. If the browser login is a different
+user than the one the account was made with, it is refused; use a new account name instead.
+
+Configs from before accounts existed (one `auth.refresh_token`) are moved to an account named
+`default` automatically on first run, with every existing remote pinned to it.
 
 ## Remotes
 
@@ -67,14 +96,17 @@ The name `me` is reserved for your own OneDrive.
 
 | Command | What it does |
 |---|---|
-| `login` | Browser login; saves the refresh token |
+| `login [account]` | Browser login for an account; saves its refresh token |
+| `accounts` | List accounts (`*` = default) |
+| `account default <name>` | Set the default account |
+| `account rm <name>` | Remove an account no remote uses |
 | `import <rclone-remote>` | Copy a OneDrive remote (and its token, if still valid) from rclone.conf |
 | `remote add <name> me` | Remote for your personal OneDrive |
 | `remote add <name> <host> <site-path> [library]` | Remote for one SharePoint library |
 | `remote add <name> drive <drive_id>` | Remote for any drive by id |
 | `remote rm <name>` | Delete a remote |
 | `remotes` | List remotes |
-| `ls <remote> [.ext]` | Walk a remote, optionally only files ending in `.ext` |
+| `ls <remote> [.ext]` | Walk a remote with its own account, optionally only files ending in `.ext` |
 | `ls me [.ext]` | Walk your personal OneDrive |
 | `ls <host> <site-path> [.ext]` | Walk every library on a site |
 | `pptx <drive_id> <item_id>` | Print slide text of one `.pptx` |
@@ -101,11 +133,16 @@ auth:
   tenant: common
   redirect_port: 53682
   scopes: Files.Read ... offline_access
-  refresh_token: ...                                # written by login/import
+  default_account: wright                           # used when --account is not given
+accounts:
+  wright:
+    username: someone@wright.edu                    # read from the token
+    refresh_token: ...                              # written by login/import
 rclone:
   config_path: ~/.config/rclone/rclone.conf         # only used by import
 remotes:
   Lab:
+    account: wright
     drive_type: documentLibrary
     drive_id: b!...
     name: Documents
@@ -120,13 +157,14 @@ another file:
 sharepointfiles --config ~/other.yaml remotes
 ```
 
-The file is rewritten whenever the token rotates, so comments added to `config.yaml` are
+The file is rewritten whenever a token rotates, so comments added to `config.yaml` are
 not kept; keep notes in `config.example.yaml`.
 
 ## How it works
 
 - **Auth:** OAuth authorization-code flow against rclone's built-in OneDrive app, tenant
-  `common`, redirect `http://localhost:53682/`. One refresh token covers every remote.
+  `common`, redirect `http://localhost:53682/`. One refresh token per account; it covers
+  every remote of that account.
 - **Walking:** Microsoft Graph `/sites/{host}:/{path}` → `/sites/{id}/drives` →
   recursive `/drives/{id}/items/{id}/children`, following `@odata.nextLink` and retrying
   on 429 and 5xx.
@@ -140,7 +178,7 @@ not kept; keep notes in `config.example.yaml`.
 sharepointfiles/
   cli.py      command dispatch
   config.py   load/save config/config.yaml (atomic write, mode 600)
-  auth.py     browser login, token refresh, rclone import
+  auth.py     browser login, token refresh, rclone import (per account)
   graph.py    Graph client: drives, library picking, recursive walk
   pptx.py     HttpRangeFile and slide text extraction
 config/
@@ -161,7 +199,6 @@ pyproject.toml
 - Speaker notes (`ppt/notesSlides/`) are not read yet.
 - `/root/delta` would be faster than a recursive walk for big libraries (needs the path
   rebuilt from `parentReference.id`).
-- One login covers all remotes; a remote on a different account would need its own token.
 
 ## Fallback if rclone's app is blocked
 

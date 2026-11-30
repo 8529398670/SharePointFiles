@@ -1,6 +1,6 @@
 # SharePointFiles configuration template.
 # Copy to config/config.yaml (gitignored) and fill in auth.client_secret.
-# sharepointfiles rewrites config.yaml when the login token rotates, so keep notes here, not there.
+# sharepointfiles rewrites config.yaml when a login token rotates, so keep notes here, not there.
 
 auth:
   # rclone's built-in OneDrive OAuth app.
@@ -11,8 +11,14 @@ auth:
   # Local port for the browser login redirect (must match rclone's app: 53682).
   redirect_port: 53682
   scopes: Files.Read Files.ReadWrite Files.Read.All Files.ReadWrite.All Sites.Read.All offline_access
-  # Written by `sharepointfiles login` or `sharepointfiles import`; rotated on every run.
-  refresh_token: ""
+  # Account used when --account is not given. Set by the first login, or `sharepointfiles account default`.
+  default_account: ""
+
+# One entry per login, written by `sharepointfiles login <name>` or `import`; tokens rotate on every run.
+accounts: {}
+#  wright:
+#    username: someone@wright.edu   # read from the token; a re-login as another user is refused
+#    refresh_token: ...
 
 rclone:
   # Only used by `sharepointfiles import <remote>`.
@@ -21,8 +27,10 @@ rclone:
 # Added by `sharepointfiles remote add` or `sharepointfiles import`. Example shapes:
 remotes: {}
 #  CoNNECT:                       # one SharePoint library
+#    account: wright               # which login it uses
 #    drive_type: documentLibrary
 #    drive_id: b!...
 #  WrightStateOneDrive:           # personal work OneDrive
+#    account: wright
 #    drive_type: business
 #    drive_id: b!...
