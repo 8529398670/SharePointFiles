@@ -110,6 +110,8 @@ The name `me` is reserved for your own OneDrive.
 | `ls me [.ext]` | Walk your personal OneDrive |
 | `ls <host> <site-path> [.ext]` | Walk every library on a site |
 | `pptx <drive_id> <item_id>` | Print slide text of one `.pptx` |
+| `open <url \| remote:path>` | Open a file in desktop PowerPoint/Word/Excel (co-authoring), others in the browser |
+| `open --web <url \| remote:path>` | Open a file in Office for the web (default browser) |
 
 `ls` prints size, last-modified time, item id and path, for example:
 
@@ -118,8 +120,48 @@ sharepointfiles ls Lab .pptx
 sharepointfiles pptx <drive_id from the == line> <item_id from a file line>
 ```
 
-Run as `.venv/bin/sharepointfiles`, `python -m sharepointfiles`, or plain `sharepointfiles`
+Run as `.venv/bin/sharepointfiles` (or `spf`), `python -m sharepointfiles`, or plain `sharepointfiles`
 with the venv activated. `ls` walks every folder, so large drives take a while.
+
+## Opening files in Office
+
+```bash
+spf open "https://contoso.sharepoint.com/sites/Lab/Shared Documents/Talks/New.pptx"
+spf open "Lab:Talks/New.pptx"
+spf open --web "Lab:Talks/New.pptx"     # Office for the web, in the default browser
+```
+
+`spf` is a short alias for `sharepointfiles`. The file opens from SharePoint in its desktop
+app, so AutoSave and live co-authoring work as usual. On macOS this runs
+`open -a "Microsoft PowerPoint" <url>`; elsewhere it uses the `ms-powerpoint:ofe|u|<url>` scheme
+(not yet tested on Windows). `--web` opens the file's SharePoint edit link instead.
+To run `spf` from any folder, link it onto your PATH, for example
+`ln -s "$PWD/.venv/bin/spf" ~/.local/bin/spf`.
+
+## Editing files from other scripts
+
+`sharepointfiles.files` opens one file by its SharePoint URL (as shown in the file's Properties),
+by `remote:path`, or by `(remote, path)`, downloads it, and uploads it back. It needs
+`pip install -e '.[pptx]'` for python-pptx.
+
+```python
+from sharepointfiles.files import open_pptx, save_pptx
+
+prs, ref = open_pptx("https://contoso.sharepoint.com/sites/Lab/Shared Documents/Talks/New.pptx")
+# or: open_pptx("Lab:Talks/New.pptx")
+prs.slides[0].shapes.title.text = "New title"
+save_pptx(prs, ref)
+```
+
+A URL inside a remote's library uses that remote's account; any other URL is resolved by Graph
+with the default account. The config is `./config/config.yaml` if it exists, otherwise this
+project's `config/config.yaml`, so scripts can run from any folder (or pass `config=`).
+
+Saving sends the eTag read at open time: if the file changed on SharePoint in between,
+`FileChangedError` is raised instead of overwriting it (`save_pptx(prs, ref, force=True)` overwrites).
+`FileLockedError` means SharePoint has the file locked. This is download-edit-upload, not live
+co-authoring, and python-pptx only keeps the parts of a deck it understands, so check a deck
+after its first round trip. For other file types use `resolve`, `download` and `upload` directly.
 
 ## Configuration
 

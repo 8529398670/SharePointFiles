@@ -9,8 +9,12 @@ description = "rclone-style OneDrive/SharePoint walker that reads .pptx text wit
 requires-python = ">=3.9"
 dependencies = ["pyyaml", "requests"]
 
+[project.optional-dependencies]
+pptx = ["python-pptx"]
+
 [project.scripts]
 sharepointfiles = "sharepointfiles.cli:main"
+spf = "sharepointfiles.cli:main"
 
 [tool.setuptools]
 packages = ["sharepointfiles"]

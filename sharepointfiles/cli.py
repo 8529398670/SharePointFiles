@@ -1,5 +1,5 @@
 """usage: sharepointfiles [--config PATH] [--account NAME] <command>
-       (default config: ./config/config.yaml; default account: auth.default_account)
+       (default config: ./config/config.yaml, else this project's; default account: auth.default_account)
 
   sharepointfiles login [account]                         # browser login for an account, saves token
   sharepointfiles accounts                                # list accounts (* = default)
@@ -15,21 +15,58 @@
   sharepointfiles ls me [.pptx]                           # your OneDrive
   sharepointfiles ls wright.sharepoint.com sites/SusukiLab [.pptx]   # every library on a site
   sharepointfiles pptx <drive_id> <item_id>               # slide text, partial range reads
+  sharepointfiles open <url | remote:path>                # open in desktop Word/Excel/PowerPoint
+  sharepointfiles open --web <url | remote:path>          # open in Office for the web (browser)
 
 Remotes remember the account they were added with; --account picks the account for
 login, import, remote add, ls me, ls <host> <site-path> and pptx.
 """
+import os
+import subprocess
 import sys
+from pathlib import Path
 
 from .auth import get_token, import_rclone, login
-from .config import DEFAULT_PATH, Config
+from .config import Config
+from .files import direct_url, resolve
 from .graph import Graph
 from .pptx import slide_texts
 
 
+# extension -> (macOS app name, Office URI scheme used elsewhere)
+OFFICE_APPS = {
+    **dict.fromkeys((".pptx", ".ppt", ".pptm"), ("Microsoft PowerPoint", "ms-powerpoint")),
+    **dict.fromkeys((".docx", ".doc", ".docm"), ("Microsoft Word", "ms-word")),
+    **dict.fromkeys((".xlsx", ".xls", ".xlsm"), ("Microsoft Excel", "ms-excel")),
+}
+
+
+def open_in_office(cfg, target, account=None, web=False):
+    """Open a SharePoint/OneDrive file in its desktop Office app (co-authoring, AutoSave on),
+    or in the browser (Office for the web) when web=True or for other file types."""
+    ref = resolve(target, config=cfg, account=account)
+    app = OFFICE_APPS.get(Path(ref.name).suffix.lower())
+    if web or not app:
+        cmd_url = ref.web_url
+        cmd = {"darwin": ["open", cmd_url], "linux": ["xdg-open", cmd_url]}.get(sys.platform)
+    elif sys.platform == "darwin":
+        # Mac Office opens a plain https URL handed to it directly; its ms-powerpoint:ofe|u|...
+        # handler collapses the // in https:// and fails.
+        cmd_url = direct_url(ref)
+        cmd = ["open", "-a", app[0], cmd_url]
+    else:
+        cmd_url = f"{app[1]}:ofe|u|{direct_url(ref)}"
+        cmd = {"linux": ["xdg-open", cmd_url]}.get(sys.platform)
+    print(cmd_url)
+    if cmd:
+        subprocess.run(cmd, check=True)
+    else:
+        os.startfile(cmd_url)  # Windows
+
+
 def main(argv=None):
     a = list(sys.argv[1:] if argv is None else argv)
-    path, account = DEFAULT_PATH, None
+    path, account = None, None
     while a[:1] in (["--config"], ["--account"]):
         if len(a) < 2:
             sys.exit(__doc__)
@@ -103,5 +140,9 @@ def main(argv=None):
         for name, paras in slide_texts(graph(), a[1], a[2]):
             print(f"--- {name}")
             print("\n".join(paras))
+    elif a[0] == "open" and len(a) == 2:
+        open_in_office(cfg, a[1], account)
+    elif a[0] == "open" and len(a) == 3 and a[1] == "--web":
+        open_in_office(cfg, a[2], account, web=True)
     else:
         sys.exit(__doc__)

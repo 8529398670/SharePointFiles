@@ -13,6 +13,12 @@ from pathlib import Path
 import yaml
 
 DEFAULT_PATH = Path("config") / "config.yaml"
+REPO_PATH = Path(__file__).resolve().parent.parent / "config" / "config.yaml"
+
+
+def default_path():
+    """./config/config.yaml if it exists, else this project's own, so commands work from any folder."""
+    return DEFAULT_PATH if DEFAULT_PATH.exists() else REPO_PATH
 RCLONE_HIDDEN_SECRET = "_JUdzh3LnKNqSPcf4Wu5fgMFIQOI8glZu_akYgR8yf6egowNBg-R"
 
 DEFAULTS = {
@@ -39,7 +45,8 @@ HEADER = """\
 
 
 class Config:
-    def __init__(self, path=DEFAULT_PATH):
+    def __init__(self, path=None):
+        path = path or default_path()
         self.path = Path(path)
         if not self.path.exists():
             sys.exit(f"No config at {self.path}. Copy config/config.example.yaml there and fill in "
