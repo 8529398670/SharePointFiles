@@ -389,7 +389,15 @@
             "description": "The Microsoft account that read it: pass it back as account with drive_id and item_id.",
             "type": "string"
           },
+          "ctag": {
+            "description": "Changes when the file's content changes: pass it as if_none_match to sp_read_pptx or sp_download_url.",
+            "type": "string"
+          },
           "drive_id": {
+            "type": "string"
+          },
+          "etag": {
+            "description": "Changes when the item or its metadata changes.",
             "type": "string"
           },
           "file_url": {
@@ -426,7 +434,9 @@
         },
         "required": [
           "account",
+          "ctag",
           "drive_id",
+          "etag",
           "file_url",
           "folder",
           "item_id",
@@ -1180,6 +1190,662 @@
         ],
         "type": "object"
       },
+      "PptxBox": {
+        "description": "Position and size: x, y, width, height in EMU (914400 to the inch), and the same in px on a slide 1920 px wide.",
+        "properties": {
+          "height": {
+            "type": "integer"
+          },
+          "height_px": {
+            "type": "number"
+          },
+          "width": {
+            "type": "integer"
+          },
+          "width_px": {
+            "type": "number"
+          },
+          "x": {
+            "type": "integer"
+          },
+          "x_px": {
+            "type": "number"
+          },
+          "y": {
+            "type": "integer"
+          },
+          "y_px": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "height",
+          "height_px",
+          "width",
+          "width_px",
+          "x",
+          "x_px",
+          "y",
+          "y_px"
+        ],
+        "type": "object"
+      },
+      "PptxBullet": {
+        "properties": {
+          "char": {
+            "type": "string"
+          },
+          "color": {
+            "description": "#RRGGBB, scheme colors resolved through the theme; null when it could not be.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "font": {
+            "type": "string"
+          },
+          "scheme": {
+            "description": "A numbered bullet's style, such as arabicPeriod.",
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "type": {
+            "description": "char, number or picture.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "PptxCrop": {
+        "description": "Percent cut from each edge of the picture.",
+        "properties": {
+          "bottom": {
+            "type": "number"
+          },
+          "left": {
+            "type": "number"
+          },
+          "right": {
+            "type": "number"
+          },
+          "top": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "bottom",
+          "left",
+          "right",
+          "top"
+        ],
+        "type": "object"
+      },
+      "PptxEmbeddedFont": {
+        "properties": {
+          "parts": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "regular, bold, italic, bold_italic: each one's part (ppt/fonts/font1.fntdata), for sp_pptx_media.",
+            "type": "object"
+          },
+          "typeface": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "parts",
+          "typeface"
+        ],
+        "type": "object"
+      },
+      "PptxFill": {
+        "properties": {
+          "alpha": {
+            "description": "Opacity 0..1, when not opaque.",
+            "type": "number"
+          },
+          "angle": {
+            "description": "A linear gradient's angle in degrees.",
+            "type": "number"
+          },
+          "background": {
+            "description": "A pattern's background color.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "color": {
+            "description": "#RRGGBB, scheme colors resolved through the theme; null when it could not be.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "image_part": {
+            "description": "A picture fill's part in the zip: fetch it with sp_pptx_media.",
+            "type": "string"
+          },
+          "source": {
+            "description": "A background's: slide, layout or master, whichever set it.",
+            "type": "string"
+          },
+          "stops": {
+            "items": {
+              "$ref": "#/components/schemas/PptxGradientStop"
+            },
+            "type": "array"
+          },
+          "theme_style": {
+            "description": "A background from the theme's fill styles: its index.",
+            "type": "integer"
+          },
+          "type": {
+            "description": "solid, gradient, picture, pattern, none or group.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "PptxFontSet": {
+        "properties": {
+          "cs": {
+            "description": "Complex script.",
+            "type": "string"
+          },
+          "ea": {
+            "description": "East Asian.",
+            "type": "string"
+          },
+          "latin": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cs",
+          "ea",
+          "latin"
+        ],
+        "type": "object"
+      },
+      "PptxGradientStop": {
+        "properties": {
+          "color": {
+            "description": "#RRGGBB, scheme colors resolved through the theme; null when it could not be.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "position": {
+            "description": "Percent along the gradient.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "color",
+          "position"
+        ],
+        "type": "object"
+      },
+      "PptxLine": {
+        "properties": {
+          "color": {
+            "description": "#RRGGBB, scheme colors resolved through the theme; null when it could not be.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dash": {
+            "type": "string"
+          },
+          "type": {
+            "description": "solid or none.",
+            "type": "string"
+          },
+          "width_pt": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "PptxMediaPart": {
+        "properties": {
+          "content_type": {
+            "type": "string"
+          },
+          "data_base64": {
+            "description": "The part's bytes, base64.",
+            "type": "string"
+          },
+          "part": {
+            "type": "string"
+          },
+          "size": {
+            "description": "Bytes.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "content_type",
+          "data_base64",
+          "part",
+          "size"
+        ],
+        "type": "object"
+      },
+      "PptxParagraph": {
+        "properties": {
+          "alignment": {
+            "description": "left, center, right, justify or distributed.",
+            "type": "string"
+          },
+          "bullet": {
+            "$ref": "#/components/schemas/PptxBullet"
+          },
+          "indent_left": {
+            "description": "EMU.",
+            "type": "integer"
+          },
+          "level": {
+            "description": "Indent level, from 0.",
+            "type": "integer"
+          },
+          "line_spacing": {
+            "$ref": "#/components/schemas/PptxSpacing"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/PptxRun"
+            },
+            "type": "array"
+          },
+          "space_after": {
+            "$ref": "#/components/schemas/PptxSpacing"
+          },
+          "space_before": {
+            "$ref": "#/components/schemas/PptxSpacing"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "alignment",
+          "level",
+          "runs",
+          "text"
+        ],
+        "type": "object"
+      },
+      "PptxRun": {
+        "description": "A stretch of text in one style, every value resolved through the placeholder, layout, master and theme.",
+        "properties": {
+          "baseline": {
+            "description": "Percent raised (positive) or lowered: 30 is superscript.",
+            "type": "number"
+          },
+          "bold": {
+            "type": "boolean"
+          },
+          "color": {
+            "description": "#RRGGBB, scheme colors resolved through the theme; null when it could not be.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "field": {
+            "description": "A field's kind, such as slidenum: its text is what was last shown.",
+            "type": "string"
+          },
+          "font": {
+            "description": "The latin typeface, theme fonts (+mj-lt, +mn-lt) resolved.",
+            "type": "string"
+          },
+          "font_complex": {
+            "type": "string"
+          },
+          "font_east_asian": {
+            "type": "string"
+          },
+          "hyperlink": {
+            "description": "The link's address, or the slide part it jumps to.",
+            "type": "string"
+          },
+          "italic": {
+            "type": "boolean"
+          },
+          "script": {
+            "description": "super or sub, when baseline is set.",
+            "type": "string"
+          },
+          "size_pt": {
+            "type": "number"
+          },
+          "strike": {
+            "type": "boolean"
+          },
+          "text": {
+            "description": "A line break is a run whose text is a newline.",
+            "type": "string"
+          },
+          "underline": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "PptxShape": {
+        "description": "One thing on a slide. Shapes are listed back to front (z-order).",
+        "properties": {
+          "alt_text": {
+            "type": "string"
+          },
+          "box": {
+            "$ref": "#/components/schemas/PptxBox"
+          },
+          "chart_part": {
+            "type": "string"
+          },
+          "children": {
+            "description": "A group's shapes, positioned on the slide.",
+            "items": {
+              "$ref": "#/components/schemas/PptxShape"
+            },
+            "type": "array"
+          },
+          "content_type": {
+            "type": "string"
+          },
+          "crop": {
+            "$ref": "#/components/schemas/PptxCrop"
+          },
+          "fill": {
+            "$ref": "#/components/schemas/PptxFill"
+          },
+          "flip_h": {
+            "type": "boolean"
+          },
+          "flip_v": {
+            "type": "boolean"
+          },
+          "geometry": {
+            "description": "Preset shape such as rect, roundRect, ellipse; or custom.",
+            "type": "string"
+          },
+          "graphic_type": {
+            "description": "What another graphic frame holds, such as diagram (SmartArt).",
+            "type": "string"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "image_part": {
+            "description": "A picture's part in the zip, such as ppt/media/image3.png: fetch it with sp_pptx_media.",
+            "type": "string"
+          },
+          "image_url": {
+            "description": "A linked (not embedded) picture's address.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "text, picture, table, group, connector, chart or other.",
+            "type": "string"
+          },
+          "line": {
+            "$ref": "#/components/schemas/PptxLine"
+          },
+          "name": {
+            "type": "string"
+          },
+          "paragraphs": {
+            "items": {
+              "$ref": "#/components/schemas/PptxParagraph"
+            },
+            "type": "array"
+          },
+          "placeholder": {
+            "description": "Its placeholder type (title, body, ctrTitle, subTitle, dt, ftr, sldNum...), when it is one.",
+            "type": "string"
+          },
+          "rotation": {
+            "description": "Degrees clockwise.",
+            "type": "number"
+          },
+          "size": {
+            "description": "A picture's bytes.",
+            "type": "integer"
+          },
+          "table": {
+            "$ref": "#/components/schemas/PptxTable"
+          },
+          "text_frame": {
+            "$ref": "#/components/schemas/PptxTextFrame"
+          }
+        },
+        "required": [
+          "box",
+          "id",
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "PptxSlideSize": {
+        "properties": {
+          "height": {
+            "description": "EMU.",
+            "type": "integer"
+          },
+          "height_px": {
+            "type": "number"
+          },
+          "width": {
+            "description": "EMU.",
+            "type": "integer"
+          },
+          "width_px": {
+            "description": "Always 1920: every _px value is on a slide this wide.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "height",
+          "height_px",
+          "width",
+          "width_px"
+        ],
+        "type": "object"
+      },
+      "PptxSpacing": {
+        "description": "One of percent (of the line) or pt.",
+        "properties": {
+          "percent": {
+            "type": "number"
+          },
+          "pt": {
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "PptxTable": {
+        "properties": {
+          "column_widths": {
+            "description": "EMU.",
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "flags": {
+            "description": "Which of firstRow, firstCol, lastRow, lastCol, bandRow, bandCol the style applies.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/PptxTableRow"
+            },
+            "type": "array"
+          },
+          "style_id": {
+            "description": "The table style's GUID.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "column_widths",
+          "rows"
+        ],
+        "type": "object"
+      },
+      "PptxTableCell": {
+        "description": "Every cell of a row is here, empty ones and those covered by a merge included, so a cell's place is its column.",
+        "properties": {
+          "fill": {
+            "$ref": "#/components/schemas/PptxFill"
+          },
+          "grid_span": {
+            "description": "Columns it spans.",
+            "type": "integer"
+          },
+          "merged": {
+            "description": "Covered by a neighbour's span.",
+            "type": "boolean"
+          },
+          "paragraphs": {
+            "items": {
+              "$ref": "#/components/schemas/PptxParagraph"
+            },
+            "type": "array"
+          },
+          "row_span": {
+            "description": "Rows it spans.",
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "grid_span",
+          "paragraphs",
+          "row_span",
+          "text"
+        ],
+        "type": "object"
+      },
+      "PptxTableRow": {
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/PptxTableCell"
+            },
+            "type": "array"
+          },
+          "height": {
+            "description": "EMU.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cells",
+          "height"
+        ],
+        "type": "object"
+      },
+      "PptxTextFrame": {
+        "properties": {
+          "anchor": {
+            "description": "Vertical placement: top, middle or bottom.",
+            "type": "string"
+          },
+          "autofit": {
+            "description": "normAutofit (shrink text), spAutoFit (grow shape) or noAutofit.",
+            "type": "string"
+          },
+          "insets": {
+            "description": "Left, top, right, bottom margins in EMU.",
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "vertical": {
+            "description": "Text direction when not horizontal, such as vert270.",
+            "type": "string"
+          },
+          "wrap": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "anchor",
+          "insets",
+          "wrap"
+        ],
+        "type": "object"
+      },
+      "PptxTheme": {
+        "properties": {
+          "colors": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "The 12 scheme colors as #RRGGBB: dk1, lt1, dk2, lt2, accent1..accent6, hlink, folHlink.",
+            "type": "object"
+          },
+          "fonts": {
+            "$ref": "#/components/schemas/PptxThemeFonts"
+          }
+        },
+        "required": [
+          "colors",
+          "fonts"
+        ],
+        "type": "object"
+      },
+      "PptxThemeFonts": {
+        "properties": {
+          "major": {
+            "$ref": "#/components/schemas/PptxFontSet",
+            "description": "Headings (+mj-...)."
+          },
+          "minor": {
+            "$ref": "#/components/schemas/PptxFontSet",
+            "description": "Body text (+mn-...)."
+          }
+        },
+        "required": [
+          "major",
+          "minor"
+        ],
+        "type": "object"
+      },
       "PruneResult": {
         "properties": {
           "bytes_after": {
@@ -1569,13 +2235,38 @@
       },
       "Slide": {
         "properties": {
+          "background": {
+            "$ref": "#/components/schemas/PptxFill"
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "layout": {
+            "description": "Its slide layout's name.",
+            "type": "string"
+          },
+          "notes": {
+            "description": "The speaker notes' text.",
+            "type": "string"
+          },
           "number": {
+            "description": "With detail=text, the number in its part's name; with detail=layout, its place in the deck, from 1.",
             "type": "integer"
           },
           "paragraphs": {
-            "description": "The slide's text, one paragraph each, empty ones left out.",
+            "description": "The slide's text, one paragraph each, empty ones left out; a table gives one entry per cell, empty cells kept as \"\".",
             "items": {
               "type": "string"
+            },
+            "type": "array"
+          },
+          "part": {
+            "description": "Its part in the zip, such as ppt/slides/slide3.xml.",
+            "type": "string"
+          },
+          "shapes": {
+            "items": {
+              "$ref": "#/components/schemas/PptxShape"
             },
             "type": "array"
           }
@@ -15368,9 +16059,161 @@
         ]
       }
     },
+    "/api/sp/download": {
+      "get": {
+        "description": "Any file's metadata and a short-lived, pre-authenticated address that returns its whole content to a plain GET with no headers (curl -o file URL). The address works for anyone who holds it until it expires, in about an hour (approximate), so it must not be shared or logged. Folders are refused.",
+        "operationId": "get_api_sp_download",
+        "parameters": [
+          {
+            "description": "What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id.",
+            "in": "query",
+            "name": "target",
+            "schema": {
+              "maxLength": 4000,
+              "type": "string"
+            }
+          },
+          {
+            "description": "With item_id, instead of target: from sp_list_items or sp_get_item.",
+            "in": "query",
+            "name": "drive_id",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account.",
+            "in": "query",
+            "name": "account",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read.",
+            "in": "query",
+            "name": "if_none_match",
+            "schema": {
+              "maxLength": 400,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "account": {
+                      "type": "string"
+                    },
+                    "ctag": {
+                      "description": "Changes whenever the content changes: pass it back as if_none_match.",
+                      "type": "string"
+                    },
+                    "download_url": {
+                      "description": "A short-lived, pre-authenticated address: a plain GET with no headers returns the whole file. Anyone holding it can download the file until it expires, so never share or log it.",
+                      "type": "string"
+                    },
+                    "drive_id": {
+                      "type": "string"
+                    },
+                    "etag": {
+                      "type": "string"
+                    },
+                    "expires_in_seconds": {
+                      "description": "About how long download_url works; approximate, set by Microsoft.",
+                      "type": "integer"
+                    },
+                    "item_id": {
+                      "type": "string"
+                    },
+                    "mime_type": {
+                      "type": "string"
+                    },
+                    "modified": {
+                      "format": "date-time",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "size": {
+                      "description": "Bytes.",
+                      "type": "integer"
+                    },
+                    "unchanged": {
+                      "description": "True when if_none_match was the current ctag; then there is no download_url.",
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "account",
+                    "ctag",
+                    "drive_id",
+                    "etag",
+                    "item_id",
+                    "mime_type",
+                    "modified",
+                    "name",
+                    "size"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get a file's download address",
+        "tags": [
+          "SharePoint"
+        ]
+      }
+    },
     "/api/sp/item": {
       "get": {
-        "description": "One file or folder: where it is, its ids, size and when it changed. Turns a sharing link into the item it points at.",
+        "description": "One file or folder: where it is, its ids, size, when it changed, and its etag and ctag. Turns a sharing link into the item it points at.",
         "operationId": "get_api_sp_item",
         "parameters": [
           {
@@ -15674,11 +16517,11 @@
     },
     "/api/sp/pptx": {
       "get": {
-        "description": "The text on every slide of a .pptx, read in place with HTTP range requests: only the slides' XML is fetched, never the whole file.",
+        "description": "The text on every slide of a .pptx, or with detail=layout everything needed to redraw it: slide size, theme fonts and colors, embedded fonts, and per slide its layout, background, notes and shapes in z-order with positions, fills, lines, text runs (fonts, sizes, colors, superscript), tables (every cell kept) and pictures. Read in place with HTTP range requests: only the XML parts are fetched, never media or the whole file.",
         "operationId": "get_api_sp_pptx",
         "parameters": [
           {
-            "description": "What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. Or leave it out and give drive_id and item_id.",
+            "description": "What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id.",
             "in": "query",
             "name": "target",
             "schema": {
@@ -15687,7 +16530,7 @@
             }
           },
           {
-            "description": "With item_id, instead of target: from sp_list_items.",
+            "description": "With item_id, instead of target: from sp_list_items or sp_get_item.",
             "in": "query",
             "name": "drive_id",
             "schema": {
@@ -15711,6 +16554,28 @@
               "maxLength": 40,
               "type": "string"
             }
+          },
+          {
+            "description": "text (the default): each slide's paragraphs. layout: also the slide size, theme, embedded fonts, and per slide its layout, background, notes and every shape's position, fill, line, text runs with resolved fonts and colors, tables and pictures.",
+            "in": "query",
+            "name": "detail",
+            "schema": {
+              "default": "text",
+              "enum": [
+                "text",
+                "layout"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read.",
+            "in": "query",
+            "name": "if_none_match",
+            "schema": {
+              "maxLength": 400,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -15722,14 +16587,41 @@
                     "account": {
                       "type": "string"
                     },
+                    "ctag": {
+                      "description": "Changes whenever the content changes: pass it back as if_none_match.",
+                      "type": "string"
+                    },
                     "drive_id": {
+                      "type": "string"
+                    },
+                    "embedded_fonts": {
+                      "items": {
+                        "$ref": "#/components/schemas/PptxEmbeddedFont"
+                      },
+                      "type": "array"
+                    },
+                    "etag": {
                       "type": "string"
                     },
                     "item_id": {
                       "type": "string"
                     },
+                    "modified": {
+                      "format": "date-time",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
                     "name": {
                       "type": "string"
+                    },
+                    "size": {
+                      "description": "Bytes.",
+                      "type": "integer"
+                    },
+                    "slide_size": {
+                      "$ref": "#/components/schemas/PptxSlideSize"
                     },
                     "slides": {
                       "items": {
@@ -15737,16 +16629,27 @@
                       },
                       "type": "array"
                     },
+                    "theme": {
+                      "$ref": "#/components/schemas/PptxTheme",
+                      "description": "The first slide master's theme."
+                    },
+                    "unchanged": {
+                      "description": "True when if_none_match was the current ctag; then no slides are read or sent.",
+                      "type": "boolean"
+                    },
                     "web_url": {
                       "type": "string"
                     }
                   },
                   "required": [
                     "account",
+                    "ctag",
                     "drive_id",
+                    "etag",
                     "item_id",
+                    "modified",
                     "name",
-                    "slides",
+                    "size",
                     "web_url"
                   ],
                   "type": "object"
@@ -15782,7 +16685,128 @@
             "apiKey": []
           }
         ],
-        "summary": "Read a presentation's slide text",
+        "summary": "Read a presentation",
+        "tags": [
+          "SharePoint"
+        ]
+      }
+    },
+    "/api/sp/pptx/media": {
+      "get": {
+        "description": "The bytes of some parts of a .pptx (pictures, embedded fonts), base64 in the reply, read in place with HTTP range requests: only those zip entries are fetched. At most 4 MB together per call; more is refused, saying each part's size.",
+        "operationId": "get_api_sp_pptx_media",
+        "parameters": [
+          {
+            "description": "What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id.",
+            "in": "query",
+            "name": "target",
+            "schema": {
+              "maxLength": 4000,
+              "type": "string"
+            }
+          },
+          {
+            "description": "With item_id, instead of target: from sp_list_items or sp_get_item.",
+            "in": "query",
+            "name": "drive_id",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "schema": {
+              "maxLength": 200,
+              "type": "string"
+            }
+          },
+          {
+            "description": "The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account.",
+            "in": "query",
+            "name": "account",
+            "schema": {
+              "maxLength": 40,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout names them: ppt/media/image3.png,ppt/fonts/font1.fntdata. At most 50, and 4 MB together.",
+            "in": "query",
+            "name": "parts",
+            "schema": {
+              "maxLength": 4000,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ctag": {
+                      "type": "string"
+                    },
+                    "etag": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "parts": {
+                      "items": {
+                        "$ref": "#/components/schemas/PptxMediaPart"
+                      },
+                      "type": "array"
+                    },
+                    "total_bytes": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "ctag",
+                    "etag",
+                    "name",
+                    "parts",
+                    "total_bytes"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Read pictures and fonts from a presentation",
         "tags": [
           "SharePoint"
         ]

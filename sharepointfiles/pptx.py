@@ -80,16 +80,68 @@ class HttpRangeFile(io.RawIOBase):
         return len(data)
 
 
-def slide_texts(g, drive_id, item_id):
-    it = g.get(f"/drives/{drive_id}/items/{item_id}")
+def open_deck(g, drive_id, item_id, item=None):
+    """(ZipFile, HttpRangeFile, item) for a file read in place. item is the drive item, fetched
+    here unless one carrying @microsoft.graph.downloadUrl is given."""
+    if not item or "@microsoft.graph.downloadUrl" not in item:
+        item = g.get(f"/drives/{drive_id}/items/{item_id}")
     # downloadUrl is pre-authenticated; sending the Graph bearer header to it is not needed.
-    raw = HttpRangeFile(it["@microsoft.graph.downloadUrl"], int(it["size"]))
-    with zipfile.ZipFile(io.BufferedReader(raw, buffer_size=256 * 1024)) as z:
-        names = sorted((n for n in z.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
-                       key=lambda n: int(re.findall(r"\d+", n)[-1]))
-        raw.prefetch([(i.header_offset, i.header_offset + HEADER_SLACK + len(i.filename) + i.compress_size)
-                      for i in map(z.getinfo, names)])
+    raw = HttpRangeFile(item["@microsoft.graph.downloadUrl"], int(item["size"]))
+    return zipfile.ZipFile(io.BufferedReader(raw, buffer_size=256 * 1024)), raw, item
+
+
+def prefetch_entries(z, raw, names):
+    """Fetch these zip entries ahead in as few Range requests as merging allows."""
+    raw.prefetch([(i.header_offset, i.header_offset + HEADER_SLACK + len(i.filename) + i.compress_size)
+                  for i in map(z.getinfo, names)])
+
+
+def slide_names(z):
+    return sorted((n for n in z.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)),
+                  key=lambda n: int(re.findall(r"\d+", n)[-1]))
+
+
+def _texts(el):
+    """(text, keep_if_empty) in document order: one per paragraph, and one per table cell (its
+    paragraphs joined by newlines) so a table's empty cells keep their place."""
+    if el.tag == f"{A_NS}tc":
+        yield "\n".join("".join(t.text or "" for t in p.iter(f"{A_NS}t")) for p in el.iter(f"{A_NS}p")).strip(), True
+        return
+    if el.tag == f"{A_NS}p":
+        yield "".join(t.text or "" for t in el.iter(f"{A_NS}t")), False
+        return
+    for child in el:
+        yield from _texts(child)
+
+
+def paragraphs(root):
+    return [text for text, keep in _texts(root) if keep or text.strip()]
+
+
+def slide_texts(g, drive_id, item_id, item=None):
+    z, raw, _ = open_deck(g, drive_id, item_id, item)
+    with z:
+        names = slide_names(z)
+        prefetch_entries(z, raw, names)
         for n in names:
-            root = ET.fromstring(z.read(n))
-            paras = ["".join(t.text or "" for t in p.iter(f"{A_NS}t")) for p in root.iter(f"{A_NS}p")]
-            yield n, [p for p in paras if p.strip()]
+            yield n, paragraphs(ET.fromstring(z.read(n)))
+
+
+def read_parts(g, drive_id, item_id, parts, max_bytes, item=None):
+    """[(name, bytes)] for these zip entries (ppt/media/image3.png), fetching only them.
+    Raises SPFError when one is missing or together they pass max_bytes."""
+    from .errors import SPFError
+
+    z, raw, _ = open_deck(g, drive_id, item_id, item)
+    with z:
+        known = set(z.namelist())
+        missing = [p for p in parts if p not in known]
+        if missing:
+            raise SPFError(f"Not in this file: {', '.join(missing)}", "no_part")
+        total = sum(z.getinfo(p).file_size for p in parts)
+        if total > max_bytes:
+            sizes = ", ".join(f"{p} {z.getinfo(p).file_size}" for p in parts)
+            raise SPFError(f"Those parts are {total} bytes together, over the {max_bytes}-byte limit of one call "
+                           f"({sizes}): ask for fewer at a time, or download the whole file", "too_large")
+        prefetch_entries(z, raw, parts)
+        return [(p, z.read(p)) for p in parts]

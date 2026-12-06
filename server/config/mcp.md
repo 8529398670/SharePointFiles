@@ -79,12 +79,14 @@ Every tool POST /mcp offers. Written by scripts/api_docs.sh from the registered 
 | [`sp_delete_account_bulk`](#sp_delete_account_bulk) | [`POST /api/bulk/admin/sp/accounts/delete`](api.md#post-apibulkadminspaccountsdelete) | admin keys | Delete a Microsoft account, for many at once (admin) |
 | [`sp_delete_remote`](#sp_delete_remote) | [`POST /api/admin/sp/remotes/{name}/delete`](api.md#post-apiadminspremotesnamedelete) | admin keys | Delete a remote (admin) |
 | [`sp_delete_remote_bulk`](#sp_delete_remote_bulk) | [`POST /api/bulk/admin/sp/remotes/delete`](api.md#post-apibulkadminspremotesdelete) | admin keys | Delete a remote, for many at once (admin) |
+| [`sp_download_url`](#sp_download_url) | [`GET /api/sp/download`](api.md#get-apispdownload) | any key | Get a file's download address |
 | [`sp_get_item`](#sp_get_item) | [`GET /api/sp/item`](api.md#get-apispitem) | any key | Look up a file or folder |
 | [`sp_list_accounts`](#sp_list_accounts) | [`GET /api/sp/accounts`](api.md#get-apispaccounts) | any key | List Microsoft accounts |
 | [`sp_list_items`](#sp_list_items) | [`GET /api/sp/items`](api.md#get-apispitems) | any key | List files |
 | [`sp_list_libraries`](#sp_list_libraries) | [`GET /api/sp/libraries`](api.md#get-apisplibraries) | any key | List a site's libraries |
 | [`sp_list_remotes`](#sp_list_remotes) | [`GET /api/sp/remotes`](api.md#get-apispremotes) | any key | List remotes |
-| [`sp_read_pptx`](#sp_read_pptx) | [`GET /api/sp/pptx`](api.md#get-apisppptx) | any key | Read a presentation's slide text |
+| [`sp_pptx_media`](#sp_pptx_media) | [`GET /api/sp/pptx/media`](api.md#get-apisppptxmedia) | any key | Read pictures and fonts from a presentation |
+| [`sp_read_pptx`](#sp_read_pptx) | [`GET /api/sp/pptx`](api.md#get-apisppptx) | any key | Read a presentation |
 | [`sp_restore_account`](#sp_restore_account) | [`POST /api/admin/sp/accounts/{name}/restore`](api.md#post-apiadminspaccountsnamerestore) | admin keys | Put a deleted Microsoft account back (admin) |
 | [`sp_restore_account_bulk`](#sp_restore_account_bulk) | [`POST /api/bulk/admin/sp/accounts/restore`](api.md#post-apibulkadminspaccountsrestore) | admin keys | Put a deleted Microsoft account back, for many at once (admin) |
 | [`sp_restore_remote`](#sp_restore_remote) | [`POST /api/admin/sp/remotes/{name}/restore`](api.md#post-apiadminspremotesnamerestore) | admin keys | Put a deleted remote back (admin) |
@@ -1328,9 +1330,29 @@ Runs sp_delete_remote once per item: items holds each call's arguments, shared t
 | `items[].name` | string | yes | 1 to 60 characters | The remote's name. |
 | `shared` | object | no |  | Fields every item gets, unless the item sets its own. |
 
+## sp_download_url
+
+Any file's metadata and a short-lived, pre-authenticated address that returns its whole content to a plain GET with no headers (curl -o file URL). The address works for anyone who holds it until it expires, in about an hour (approximate), so it must not be shared or logged. Folders are refused. To copy a presentation's pictures and embedded fonts, either download the whole file and unzip ppt/media/* and ppt/fonts/*, or ask sp_pptx_media for the parts sp_read_pptx with detail=layout names. Pass a kept ctag as if_none_match to skip the address when nothing changed.
+
+|  |  |
+|---|---|
+| Route | [`GET /api/sp/download`](api.md#get-apispdownload) |
+| Read only | yes |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `account` | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
+| `drive_id` | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
+| `if_none_match` | string | no | at most 400 characters | A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read. |
+| `item_id` | string | no | at most 200 characters |  |
+| `target` | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
+
 ## sp_get_item
 
-One file or folder: where it is, its ids, size and when it changed. Turns a sharing link into the item it points at.
+One file or folder: where it is, its ids, size, when it changed, and its etag and ctag. Turns a sharing link into the item it points at. ctag changes whenever the file's content changes: keep it, and pass it as if_none_match to sp_read_pptx or sp_download_url to learn in one call whether the file changed.
 
 |  |  |
 |---|---|
@@ -1419,9 +1441,29 @@ The named drives (SharePoint libraries and OneDrives), a page at a time. Use a n
 | `limit` | integer | no | 1 to 1000; default `200` | Rows to return. Default 200. |
 | `offset` | integer | no | at least 0 | Rows to skip: the next value of the previous page. |
 
+## sp_pptx_media
+
+The bytes of some parts of a .pptx (pictures, embedded fonts), base64 in the reply, read in place with HTTP range requests: only those zip entries are fetched. At most 4 MB together per call; more is refused, saying each part's size. Take the parts from sp_read_pptx with detail=layout (image_part, background image_part, embedded_fonts parts). For more than 4 MB, ask in several calls, or use sp_download_url and unzip ppt/media/* yourself.
+
+|  |  |
+|---|---|
+| Route | [`GET /api/sp/pptx/media`](api.md#get-apisppptxmedia) |
+| Read only | yes |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `account` | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
+| `drive_id` | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
+| `item_id` | string | no | at most 200 characters |  |
+| `parts` | string | no | at most 4000 characters | Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout names them: ppt/media/image3.png,ppt/fonts/font1.fntdata. At most 50, and 4 MB together. |
+| `target` | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
+
 ## sp_read_pptx
 
-The text on every slide of a .pptx, read in place with HTTP range requests: only the slides' XML is fetched, never the whole file. Give target (a sharing link or any address works), or drive_id, item_id and account from sp_list_items.
+The text on every slide of a .pptx, or with detail=layout everything needed to redraw it: slide size, theme fonts and colors, embedded fonts, and per slide its layout, background, notes and shapes in z-order with positions, fills, lines, text runs (fonts, sizes, colors, superscript), tables (every cell kept) and pictures. Read in place with HTTP range requests: only the XML parts are fetched, never media or the whole file. Give target (a sharing link, any address, or this server's own /api/sp/pptx link works), or drive_id, item_id and account from sp_list_items. Keep ctag and pass it as if_none_match next time to learn in one call whether the deck changed. Picture and font bytes: sp_pptx_media with the parts named here.
 
 |  |  |
 |---|---|
@@ -1434,9 +1476,11 @@ The text on every slide of a .pptx, read in place with HTTP range requests: only
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `account` | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
-| `drive_id` | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items. |
+| `detail` | string | no | one of `text`, `layout`; default `text` | text (the default): each slide's paragraphs. layout: also the slide size, theme, embedded fonts, and per slide its layout, background, notes and every shape's position, fill, line, text runs with resolved fonts and colors, tables and pictures. |
+| `drive_id` | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
+| `if_none_match` | string | no | at most 400 characters | A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read. |
 | `item_id` | string | no | at most 200 characters |  |
-| `target` | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. Or leave it out and give drive_id and item_id. |
+| `target` | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
 
 ## sp_restore_account
 

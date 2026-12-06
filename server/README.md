@@ -53,8 +53,12 @@ curl -H "Authorization: Bearer $KEY" -G "https://<host>/api/sp/pptx" --data-urle
 ```
 
 Agents: `claude mcp add --scope user --transport http sharepoint https://<host>/mcp --header "Authorization: Bearer $KEY"`
-gives the `sp_list_items`, `sp_read_pptx`, `sp_get_item`, `sp_list_remotes`,
-`sp_list_accounts` and `sp_list_libraries` tools (and the admin ones to an admin key).
+gives the `sp_list_items`, `sp_read_pptx`, `sp_get_item`, `sp_download_url`, `sp_pptx_media`,
+`sp_list_remotes`, `sp_list_accounts` and `sp_list_libraries` tools (and the admin ones to an admin key).
+`sp_read_pptx` with `detail=layout` gives everything needed to redraw a deck (theme, fonts, colors,
+positions, tables, backgrounds), `sp_pptx_media` the pictures and embedded fonts it names, and
+`sp_download_url` a short-lived pre-authenticated address for the whole file. Keep a reply's `ctag`
+and pass it back as `if_none_match` to learn in one call whether a file changed.
 Every route is in `config/api.md`, and every tool is in `config/mcp.md`.
 
 Limits worth knowing:

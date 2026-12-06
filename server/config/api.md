@@ -1775,10 +1775,12 @@ Bring back a file you deleted, while it is still in the bin and your storage quo
 | POST | [`/api/bulk/admin/sp/remotes/delete`](#post-apibulkadminspremotesdelete) | Delete a remote, for many at once | browser session or API key, admins |
 | POST | [`/api/bulk/admin/sp/remotes/restore`](#post-apibulkadminspremotesrestore) | Put a deleted remote back, for many at once | browser session or API key, admins |
 | GET | [`/api/sp/accounts`](#get-apispaccounts) | List Microsoft accounts | browser session or API key, anyone signed in |
+| GET | [`/api/sp/download`](#get-apispdownload) | Get a file's download address | browser session or API key, anyone signed in |
 | GET | [`/api/sp/item`](#get-apispitem) | Look up a file or folder | browser session or API key, anyone signed in |
 | GET | [`/api/sp/items`](#get-apispitems) | List files | browser session or API key, anyone signed in |
 | GET | [`/api/sp/libraries`](#get-apisplibraries) | List a site's libraries | browser session or API key, anyone signed in |
-| GET | [`/api/sp/pptx`](#get-apisppptx) | Read a presentation's slide text | browser session or API key, anyone signed in |
+| GET | [`/api/sp/pptx`](#get-apisppptx) | Read a presentation | browser session or API key, anyone signed in |
+| GET | [`/api/sp/pptx/media`](#get-apisppptxmedia) | Read pictures and fonts from a presentation | browser session or API key, anyone signed in |
 | GET | [`/api/sp/remotes`](#get-apispremotes) | List remotes | browser session or API key, anyone signed in |
 
 ### POST /api/admin/sp/accounts/{name}/check
@@ -2252,11 +2254,50 @@ The Microsoft accounts this server reads SharePoint and OneDrive through, a page
 | `next` | integer or null | yes |  | Offset of the next page, or null on the last one. |
 | `total` | integer | yes |  |  |
 
+### GET /api/sp/download
+
+Get a file's download address
+
+Any file's metadata and a short-lived, pre-authenticated address that returns its whole content to a plain GET with no headers (curl -o file URL). The address works for anyone who holds it until it expires, in about an hour (approximate), so it must not be shared or logged. Folders are refused.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`sp_download_url`](mcp.md#sp_download_url) |
+| Errors | 400, 401, 404, 409, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `target` | query | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
+| `drive_id` | query | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
+| `item_id` | query | string | no | at most 200 characters |  |
+| `account` | query | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
+| `if_none_match` | query | string | no | at most 400 characters | A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `account` | string | yes |  |  |
+| `ctag` | string | yes |  | Changes whenever the content changes: pass it back as if_none_match. |
+| `download_url` | string | no |  | A short-lived, pre-authenticated address: a plain GET with no headers returns the whole file. Anyone holding it can download the file until it expires, so never share or log it. |
+| `drive_id` | string | yes |  |  |
+| `etag` | string | yes |  |  |
+| `expires_in_seconds` | integer | no |  | About how long download_url works; approximate, set by Microsoft. |
+| `item_id` | string | yes |  |  |
+| `mime_type` | string | yes |  |  |
+| `modified` | string (date-time) or null | yes |  |  |
+| `name` | string | yes |  |  |
+| `size` | integer | yes |  | Bytes. |
+| `unchanged` | boolean | no |  | True when if_none_match was the current ctag; then there is no download_url. |
+
 ### GET /api/sp/item
 
 Look up a file or folder
 
-One file or folder: where it is, its ids, size and when it changed. Turns a sharing link into the item it points at.
+One file or folder: where it is, its ids, size, when it changed, and its etag and ctag. Turns a sharing link into the item it points at.
 
 |  |  |
 |---|---|
@@ -2337,9 +2378,9 @@ The document libraries of one SharePoint site.
 
 ### GET /api/sp/pptx
 
-Read a presentation's slide text
+Read a presentation
 
-The text on every slide of a .pptx, read in place with HTTP range requests: only the slides' XML is fetched, never the whole file.
+The text on every slide of a .pptx, or with detail=layout everything needed to redraw it: slide size, theme fonts and colors, embedded fonts, and per slide its layout, background, notes and shapes in z-order with positions, fills, lines, text runs (fonts, sizes, colors, superscript), tables (every cell kept) and pictures. Read in place with HTTP range requests: only the XML parts are fetched, never media or the whole file.
 
 |  |  |
 |---|---|
@@ -2351,21 +2392,63 @@ The text on every slide of a .pptx, read in place with HTTP range requests: only
 
 | Name | In | Type | Required | Limits | Description |
 |---|---|---|---|---|---|
-| `target` | query | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. Or leave it out and give drive_id and item_id. |
-| `drive_id` | query | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items. |
+| `target` | query | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
+| `drive_id` | query | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
 | `item_id` | query | string | no | at most 200 characters |  |
 | `account` | query | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
+| `detail` | query | string | no | one of `text`, `layout`; default `text` | text (the default): each slide's paragraphs. layout: also the slide size, theme, embedded fonts, and per slide its layout, background, notes and every shape's position, fill, line, text runs with resolved fonts and colors, tables and pictures. |
+| `if_none_match` | query | string | no | at most 400 characters | A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read. |
 
 **Reply 200**: Success
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `account` | string | yes |  |  |
+| `ctag` | string | yes |  | Changes whenever the content changes: pass it back as if_none_match. |
 | `drive_id` | string | yes |  |  |
+| `embedded_fonts` | array of [`PptxEmbeddedFont`](#pptxembeddedfont) | no |  |  |
+| `etag` | string | yes |  |  |
 | `item_id` | string | yes |  |  |
+| `modified` | string (date-time) or null | yes |  |  |
 | `name` | string | yes |  |  |
-| `slides` | array of [`Slide`](#slide) | yes |  |  |
+| `size` | integer | yes |  | Bytes. |
+| `slide_size` | [`PptxSlideSize`](#pptxslidesize) | no |  |  |
+| `slides` | array of [`Slide`](#slide) | no |  |  |
+| `theme` | [`PptxTheme`](#pptxtheme) | no |  | The first slide master's theme. |
+| `unchanged` | boolean | no |  | True when if_none_match was the current ctag; then no slides are read or sent. |
 | `web_url` | string | yes |  |  |
+
+### GET /api/sp/pptx/media
+
+Read pictures and fonts from a presentation
+
+The bytes of some parts of a .pptx (pictures, embedded fonts), base64 in the reply, read in place with HTTP range requests: only those zip entries are fetched. At most 4 MB together per call; more is refused, saying each part's size.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`sp_pptx_media`](mcp.md#sp_pptx_media) |
+| Errors | 400, 401, 404, 409, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `target` | query | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
+| `drive_id` | query | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
+| `item_id` | query | string | no | at most 200 characters |  |
+| `account` | query | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
+| `parts` | query | string | no | at most 4000 characters | Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout names them: ppt/media/image3.png,ppt/fonts/font1.fntdata. At most 50, and 4 MB together. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `ctag` | string | yes |  |  |
+| `etag` | string | yes |  |  |
+| `name` | string | yes |  |  |
+| `parts` | array of [`PptxMediaPart`](#pptxmediapart) | yes |  |  |
+| `total_bytes` | integer | yes |  |  |
 
 ### GET /api/sp/remotes
 
@@ -4579,7 +4662,9 @@ The shapes the routes above refer to by name.
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `account` | string | yes |  | The Microsoft account that read it: pass it back as account with drive_id and item_id. |
+| `ctag` | string | yes |  | Changes when the file's content changes: pass it as if_none_match to sp_read_pptx or sp_download_url. |
 | `drive_id` | string | yes |  |  |
+| `etag` | string | yes |  | Changes when the item or its metadata changes. |
 | `file_url` | string | yes |  | Its plain address (https://host/sites/x/Shared%20Documents/a/b.pptx), as the Office desktop apps open it, where web_url may be a Doc.aspx viewer link. Empty where Microsoft gives none. |
 | `folder` | boolean | yes |  |  |
 | `item_id` | string | yes |  |  |
@@ -4783,6 +4868,221 @@ One of these:
 | `keys` | array of [`APIKey`](#apikey) | yes |  | Its live keys, newest first. |
 | `signs_in_owner` | boolean | yes |  | Whether it may sign you, the owner, in (owner_sign_in). |
 
+### PptxBox
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `height` | integer | yes |  |  |
+| `height_px` | number | yes |  |  |
+| `width` | integer | yes |  |  |
+| `width_px` | number | yes |  |  |
+| `x` | integer | yes |  |  |
+| `x_px` | number | yes |  |  |
+| `y` | integer | yes |  |  |
+| `y_px` | number | yes |  |  |
+
+### PptxBullet
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `char` | string | no |  |  |
+| `color` | string or null | no |  | #RRGGBB, scheme colors resolved through the theme; null when it could not be. |
+| `font` | string | no |  |  |
+| `scheme` | string | no |  | A numbered bullet's style, such as arabicPeriod. |
+| `start` | integer | no |  |  |
+| `type` | string | yes |  | char, number or picture. |
+
+### PptxCrop
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `bottom` | number | yes |  |  |
+| `left` | number | yes |  |  |
+| `right` | number | yes |  |  |
+| `top` | number | yes |  |  |
+
+### PptxEmbeddedFont
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `parts` | map of string | yes |  | regular, bold, italic, bold_italic: each one's part (ppt/fonts/font1.fntdata), for sp_pptx_media. |
+| `typeface` | string | yes |  |  |
+
+### PptxFill
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `alpha` | number | no |  | Opacity 0..1, when not opaque. |
+| `angle` | number | no |  | A linear gradient's angle in degrees. |
+| `background` | string or null | no |  | A pattern's background color. |
+| `color` | string or null | no |  | #RRGGBB, scheme colors resolved through the theme; null when it could not be. |
+| `image_part` | string | no |  | A picture fill's part in the zip: fetch it with sp_pptx_media. |
+| `source` | string | no |  | A background's: slide, layout or master, whichever set it. |
+| `stops` | array of [`PptxGradientStop`](#pptxgradientstop) | no |  |  |
+| `theme_style` | integer | no |  | A background from the theme's fill styles: its index. |
+| `type` | string | yes |  | solid, gradient, picture, pattern, none or group. |
+
+### PptxFontSet
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `cs` | string | yes |  | Complex script. |
+| `ea` | string | yes |  | East Asian. |
+| `latin` | string | yes |  |  |
+
+### PptxGradientStop
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `color` | string or null | yes |  | #RRGGBB, scheme colors resolved through the theme; null when it could not be. |
+| `position` | number | yes |  | Percent along the gradient. |
+
+### PptxLine
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `color` | string or null | no |  | #RRGGBB, scheme colors resolved through the theme; null when it could not be. |
+| `dash` | string | no |  |  |
+| `type` | string | yes |  | solid or none. |
+| `width_pt` | number | no |  |  |
+
+### PptxMediaPart
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `content_type` | string | yes |  |  |
+| `data_base64` | string | yes |  | The part's bytes, base64. |
+| `part` | string | yes |  |  |
+| `size` | integer | yes |  | Bytes. |
+
+### PptxParagraph
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `alignment` | string | yes |  | left, center, right, justify or distributed. |
+| `bullet` | [`PptxBullet`](#pptxbullet) | no |  |  |
+| `indent_left` | integer | no |  | EMU. |
+| `level` | integer | yes |  | Indent level, from 0. |
+| `line_spacing` | [`PptxSpacing`](#pptxspacing) | no |  |  |
+| `runs` | array of [`PptxRun`](#pptxrun) | yes |  |  |
+| `space_after` | [`PptxSpacing`](#pptxspacing) | no |  |  |
+| `space_before` | [`PptxSpacing`](#pptxspacing) | no |  |  |
+| `text` | string | yes |  |  |
+
+### PptxRun
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `baseline` | number | no |  | Percent raised (positive) or lowered: 30 is superscript. |
+| `bold` | boolean | no |  |  |
+| `color` | string or null | no |  | #RRGGBB, scheme colors resolved through the theme; null when it could not be. |
+| `field` | string | no |  | A field's kind, such as slidenum: its text is what was last shown. |
+| `font` | string | no |  | The latin typeface, theme fonts (+mj-lt, +mn-lt) resolved. |
+| `font_complex` | string | no |  |  |
+| `font_east_asian` | string | no |  |  |
+| `hyperlink` | string | no |  | The link's address, or the slide part it jumps to. |
+| `italic` | boolean | no |  |  |
+| `script` | string | no |  | super or sub, when baseline is set. |
+| `size_pt` | number | no |  |  |
+| `strike` | boolean | no |  |  |
+| `text` | string | yes |  | A line break is a run whose text is a newline. |
+| `underline` | boolean | no |  |  |
+
+### PptxShape
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `alt_text` | string | no |  |  |
+| `box` | [`PptxBox`](#pptxbox) | yes |  |  |
+| `chart_part` | string | no |  |  |
+| `children` | array of [`PptxShape`](#pptxshape) | no |  | A group's shapes, positioned on the slide. |
+| `content_type` | string | no |  |  |
+| `crop` | [`PptxCrop`](#pptxcrop) | no |  |  |
+| `fill` | [`PptxFill`](#pptxfill) | no |  |  |
+| `flip_h` | boolean | no |  |  |
+| `flip_v` | boolean | no |  |  |
+| `geometry` | string | no |  | Preset shape such as rect, roundRect, ellipse; or custom. |
+| `graphic_type` | string | no |  | What another graphic frame holds, such as diagram (SmartArt). |
+| `id` | integer | yes |  |  |
+| `image_part` | string | no |  | A picture's part in the zip, such as ppt/media/image3.png: fetch it with sp_pptx_media. |
+| `image_url` | string | no |  | A linked (not embedded) picture's address. |
+| `kind` | string | yes |  | text, picture, table, group, connector, chart or other. |
+| `line` | [`PptxLine`](#pptxline) | no |  |  |
+| `name` | string | yes |  |  |
+| `paragraphs` | array of [`PptxParagraph`](#pptxparagraph) | no |  |  |
+| `placeholder` | string | no |  | Its placeholder type (title, body, ctrTitle, subTitle, dt, ftr, sldNum...), when it is one. |
+| `rotation` | number | no |  | Degrees clockwise. |
+| `size` | integer | no |  | A picture's bytes. |
+| `table` | [`PptxTable`](#pptxtable) | no |  |  |
+| `text_frame` | [`PptxTextFrame`](#pptxtextframe) | no |  |  |
+
+### PptxSlideSize
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `height` | integer | yes |  | EMU. |
+| `height_px` | number | yes |  |  |
+| `width` | integer | yes |  | EMU. |
+| `width_px` | number | yes |  | Always 1920: every _px value is on a slide this wide. |
+
+### PptxSpacing
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `percent` | number | no |  |  |
+| `pt` | number | no |  |  |
+
+### PptxTable
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `column_widths` | array of integer | yes |  | EMU. |
+| `flags` | array of string | no |  | Which of firstRow, firstCol, lastRow, lastCol, bandRow, bandCol the style applies. |
+| `rows` | array of [`PptxTableRow`](#pptxtablerow) | yes |  |  |
+| `style_id` | string | no |  | The table style's GUID. |
+
+### PptxTableCell
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `fill` | [`PptxFill`](#pptxfill) | no |  |  |
+| `grid_span` | integer | yes |  | Columns it spans. |
+| `merged` | boolean | no |  | Covered by a neighbour's span. |
+| `paragraphs` | array of [`PptxParagraph`](#pptxparagraph) | yes |  |  |
+| `row_span` | integer | yes |  | Rows it spans. |
+| `text` | string | yes |  |  |
+
+### PptxTableRow
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `cells` | array of [`PptxTableCell`](#pptxtablecell) | yes |  |  |
+| `height` | integer | yes |  | EMU. |
+
+### PptxTextFrame
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `anchor` | string | yes |  | Vertical placement: top, middle or bottom. |
+| `autofit` | string | no |  | normAutofit (shrink text), spAutoFit (grow shape) or noAutofit. |
+| `insets` | array of integer | yes |  | Left, top, right, bottom margins in EMU. |
+| `vertical` | string | no |  | Text direction when not horizontal, such as vert270. |
+| `wrap` | boolean | yes |  |  |
+
+### PptxTheme
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `colors` | map of string or null | yes |  | The 12 scheme colors as #RRGGBB: dk1, lt1, dk2, lt2, accent1..accent6, hlink, folHlink. |
+| `fonts` | [`PptxThemeFonts`](#pptxthemefonts) | yes |  |  |
+
+### PptxThemeFonts
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `major` | [`PptxFontSet`](#pptxfontset) | yes |  | Headings (+mj-...). |
+| `minor` | [`PptxFontSet`](#pptxfontset) | yes |  | Body text (+mn-...). |
+
 ### PruneResult
 
 | Field | Type | Required | Limits | Description |
@@ -4896,8 +5196,14 @@ One of these:
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
-| `number` | integer | yes |  |  |
-| `paragraphs` | array of string | yes |  | The slide's text, one paragraph each, empty ones left out. |
+| `background` | [`PptxFill`](#pptxfill) | no |  |  |
+| `hidden` | boolean | no |  |  |
+| `layout` | string | no |  | Its slide layout's name. |
+| `notes` | string | no |  | The speaker notes' text. |
+| `number` | integer | yes |  | With detail=text, the number in its part's name; with detail=layout, its place in the deck, from 1. |
+| `paragraphs` | array of string | yes |  | The slide's text, one paragraph each, empty ones left out; a table gives one entry per cell, empty cells kept as "". |
+| `part` | string | no |  | Its part in the zip, such as ppt/slides/slide3.xml. |
+| `shapes` | array of [`PptxShape`](#pptxshape) | no |  |  |
 
 ### Theme
 

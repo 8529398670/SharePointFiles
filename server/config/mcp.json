@@ -3085,9 +3085,52 @@
         "destructiveHint": false,
         "openWorldHint": false,
         "readOnlyHint": true,
+        "title": "Get a file's download address"
+      },
+      "description": "Any file's metadata and a short-lived, pre-authenticated address that returns its whole content to a plain GET with no headers (curl -o file URL). The address works for anyone who holds it until it expires, in about an hour (approximate), so it must not be shared or logged. Folders are refused. To copy a presentation's pictures and embedded fonts, either download the whole file and unzip ppt/media/* and ppt/fonts/*, or ask sp_pptx_media for the parts sp_read_pptx with detail=layout names. Pass a kept ctag as if_none_match to skip the address when nothing changed.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account.",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "drive_id": {
+            "description": "With item_id, instead of target: from sp_list_items or sp_get_item.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "if_none_match": {
+            "description": "A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read.",
+            "maxLength": 400,
+            "type": "string"
+          },
+          "item_id": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "target": {
+            "description": "What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id.",
+            "maxLength": 4000,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "sp_download_url",
+      "route": "GET /api/sp/download",
+      "title": "Get a file's download address"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
         "title": "Look up a file or folder"
       },
-      "description": "One file or folder: where it is, its ids, size and when it changed. Turns a sharing link into the item it points at.",
+      "description": "One file or folder: where it is, its ids, size, when it changed, and its etag and ctag. Turns a sharing link into the item it points at. ctag changes whenever the file's content changes: keep it, and pass it as if_none_match to sp_read_pptx or sp_download_url to learn in one call whether the file changed.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -3266,9 +3309,9 @@
         "destructiveHint": false,
         "openWorldHint": false,
         "readOnlyHint": true,
-        "title": "Read a presentation's slide text"
+        "title": "Read pictures and fonts from a presentation"
       },
-      "description": "The text on every slide of a .pptx, read in place with HTTP range requests: only the slides' XML is fetched, never the whole file. Give target (a sharing link or any address works), or drive_id, item_id and account from sp_list_items.",
+      "description": "The bytes of some parts of a .pptx (pictures, embedded fonts), base64 in the reply, read in place with HTTP range requests: only those zip entries are fetched. At most 4 MB together per call; more is refused, saying each part's size. Take the parts from sp_read_pptx with detail=layout (image_part, background image_part, embedded_fonts parts). For more than 4 MB, ask in several calls, or use sp_download_url and unzip ppt/media/* yourself.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -3278,7 +3321,7 @@
             "type": "string"
           },
           "drive_id": {
-            "description": "With item_id, instead of target: from sp_list_items.",
+            "description": "With item_id, instead of target: from sp_list_items or sp_get_item.",
             "maxLength": 200,
             "type": "string"
           },
@@ -3286,8 +3329,65 @@
             "maxLength": 200,
             "type": "string"
           },
+          "parts": {
+            "description": "Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout names them: ppt/media/image3.png,ppt/fonts/font1.fntdata. At most 50, and 4 MB together.",
+            "maxLength": 4000,
+            "type": "string"
+          },
           "target": {
-            "description": "What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. Or leave it out and give drive_id and item_id.",
+            "description": "What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id.",
+            "maxLength": 4000,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "sp_pptx_media",
+      "route": "GET /api/sp/pptx/media",
+      "title": "Read pictures and fonts from a presentation"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Read a presentation"
+      },
+      "description": "The text on every slide of a .pptx, or with detail=layout everything needed to redraw it: slide size, theme fonts and colors, embedded fonts, and per slide its layout, background, notes and shapes in z-order with positions, fills, lines, text runs (fonts, sizes, colors, superscript), tables (every cell kept) and pictures. Read in place with HTTP range requests: only the XML parts are fetched, never media or the whole file. Give target (a sharing link, any address, or this server's own /api/sp/pptx link works), or drive_id, item_id and account from sp_list_items. Keep ctag and pass it as if_none_match next time to learn in one call whether the deck changed. Picture and font bytes: sp_pptx_media with the parts named here.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account.",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "detail": {
+            "default": "text",
+            "description": "text (the default): each slide's paragraphs. layout: also the slide size, theme, embedded fonts, and per slide its layout, background, notes and every shape's position, fill, line, text runs with resolved fonts and colors, tables and pictures.",
+            "enum": [
+              "text",
+              "layout"
+            ],
+            "type": "string"
+          },
+          "drive_id": {
+            "description": "With item_id, instead of target: from sp_list_items or sp_get_item.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "if_none_match": {
+            "description": "A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read.",
+            "maxLength": 400,
+            "type": "string"
+          },
+          "item_id": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "target": {
+            "description": "What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id.",
             "maxLength": 4000,
             "type": "string"
           }
@@ -3296,7 +3396,7 @@
       },
       "name": "sp_read_pptx",
       "route": "GET /api/sp/pptx",
-      "title": "Read a presentation's slide text"
+      "title": "Read a presentation"
     },
     {
       "adminOnly": true,

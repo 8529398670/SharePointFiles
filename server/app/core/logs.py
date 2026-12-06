@@ -83,6 +83,8 @@ _SECRET_PATH_PREFIXES = ("/login/", "/join/")
 _SECRET_QUERY_KEYS = {
     "token", "key", "secret", "code", "credential", "csrf_token", "pin", "password",
     "password_digest", "challenge", "recovery_code",
+    # A SharePoint pre-authenticated download address (sp_download_url) carries its credential here.
+    "tempauth",
 }
 MAX_PATH_LENGTH = 300
 

@@ -4,6 +4,7 @@ Not a route module: nothing here is mounted.
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -19,6 +20,12 @@ from app.sp.service import SharePoint
 NOT_FOUND = {"no_account", "no_remote", "not_found"}
 CONFLICT = {"refresh_failed", "no_client_secret", "wrong_user", "account_in_use", "busy"}
 THROTTLED = {"throttled"}
+
+
+def scrub(text: str) -> str:
+    """Words safe to log or answer: every address loses its query, where a
+    pre-authenticated download address (sp_download_url) keeps its credential."""
+    return re.sub(r"(https?://[^\s?'\"]+)\?[^\s'\"]*", r"\1?…", text)
 
 
 def get_sharepoint(request: Request) -> SharePoint:
@@ -58,8 +65,8 @@ def sp_errors() -> Iterator[None]:
             # Throttled, or busy past the retries: worth trying again, and an
             # agent should be told so rather than "internal error".
             raise Refused(429, f"SharePoint is busy (it answered {status}); try again in a minute") from None
-        print(f"[sharepoint] Microsoft answered {status}: {error}", flush=True)
-        raise Refused.internal(f"Microsoft answered {status}: {error}") from None
+        print(f"[sharepoint] Microsoft answered {status}: {scrub(str(error))}", flush=True)
+        raise Refused.internal(f"Microsoft answered {status}: {scrub(str(error))}") from None
     except requests.RequestException as error:
-        print(f"[sharepoint] reaching Microsoft failed: {error!r}", flush=True)
-        raise Refused.internal(f"reaching Microsoft failed: {error}") from None
+        print(f"[sharepoint] reaching Microsoft failed: {scrub(repr(error))}", flush=True)
+        raise Refused.internal(f"reaching Microsoft failed: {scrub(str(error))}") from None

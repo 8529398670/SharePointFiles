@@ -118,6 +118,8 @@ The name `me` is reserved for your own OneDrive.
 | `ls me [.ext]` | Walk your personal OneDrive |
 | `ls <host> <site-path> [.ext]` | Walk every library on a site |
 | `pptx <drive_id> <item_id>` | Print slide text of one `.pptx` |
+| `pptx --layout <drive_id> <item_id>` | Print a `.pptx`'s layout as JSON: theme, fonts, colors, positions, tables, pictures |
+| `download <url \| remote:path> [-o FILE]` | Download a whole file (to its own name in the current folder by default) |
 | `open <url \| remote:path>` | Open a file in desktop PowerPoint/Word/Excel (co-authoring), others in the browser |
 | `open --web <url \| remote:path>` | Open a file in Office for the web (default browser) |
 

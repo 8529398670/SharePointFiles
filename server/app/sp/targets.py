@@ -5,7 +5,10 @@ A target is one of:
   <remote>           a remote's library, at its top
   <remote>:<path>    a file or folder inside a remote
   https://...        a SharePoint or OneDrive address: a file or folder's own
-                     path, a Doc.aspx link, or a sharing link (Share / Copy link)
+                     path, a Doc.aspx link, or a sharing link (Share / Copy link);
+                     or this server's own /api/sp/pptx?drive_id=...&item_id=...
+                     (or /api/sp/item, /api/sp/download...) on a host it answers
+                     on, whose ids are used directly
 
 An address under a remote's library goes through that remote's account. Any
 other is resolved by Graph's /shares, trying the account asked for, then the
@@ -18,7 +21,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import parse_qsl, quote, unquote, urlsplit
 
 import requests
 from sharepointfiles.errors import SPFError
@@ -30,7 +33,9 @@ from app.sp.service import SharePoint
 
 # What every listed item carries; webUrl and parentReference on top of the
 # walk's own fields.
-ITEM_SELECT = "id,name,size,folder,file,lastModifiedDateTime,webUrl,webDavUrl,parentReference"
+ITEM_SELECT = "id,name,size,folder,file,lastModifiedDateTime,webUrl,webDavUrl,parentReference,eTag,cTag"
+# This server's own routes whose links name a drive item: their ids are used as they are.
+OWN_PATHS = ("/api/sp/pptx", "/api/sp/item", "/api/sp/items", "/api/sp/download", "/api/sp/pptx/media")
 
 
 @dataclass
@@ -108,7 +113,43 @@ def _url_accounts(sp: SharePoint, url: str, asked: str) -> list[str]:
     return order
 
 
-def resolve(sp: SharePoint, target: str, account: str = "") -> Resolved:
+def by_ids(sp: SharePoint, drive_id: str, item_id: str, account: str = "") -> Resolved:
+    """An item named by its drive and item ids. The whole item comes back, its
+    @microsoft.graph.downloadUrl included."""
+    acct = sp.account_name(account)
+    graph = sp.graph(acct)
+    try:
+        item = graph.get(f"/drives/{quote(drive_id, safe='!')}/items/{quote(item_id, safe='!')}")
+    except requests.HTTPError as error:
+        raise graph_refusal(error, f"drive_id {drive_id}, item_id {item_id}") from None
+    item.setdefault("_drive_id", drive_id)
+    return Resolved(graph, acct, "", item, item_path(item))
+
+
+def own_link(sp: SharePoint, target: str, hosts: tuple[str, ...] = ()) -> dict[str, str] | None:
+    """The query of a link to this server's own SharePoint routes
+    (https://<this server>/api/sp/pptx?drive_id=...&item_id=...&account=...),
+    on server.public_url's host or one the request came in on; else None."""
+    parts = urlsplit(target)
+    if parts.path.rstrip("/") not in OWN_PATHS:
+        return None
+    known = {h.lower() for h in hosts if h}
+    known.add((urlsplit(sp.settings.get().url).hostname or "").lower())
+    if (parts.hostname or "").lower() not in known - {""}:
+        return None
+    return dict(parse_qsl(parts.query))
+
+
+def short(url: str) -> str:
+    """An address as an error names it: no query (a sharing link's or a
+    pre-authenticated one's), capped."""
+    head = url.split("?", 1)[0]
+    return head if len(head) <= 120 else head[:117] + "..."
+
+
+def resolve(sp: SharePoint, target: str, account: str = "", hosts: tuple[str, ...] = ()) -> Resolved:
+    """hosts: names this server was reached at, besides server.public_url's,
+    whose own links (see own_link) are taken apart rather than sent to Graph."""
     target = target.strip()
     if not target:
         raise SPFError("target is empty", "bad_target")
@@ -137,6 +178,16 @@ def resolve(sp: SharePoint, target: str, account: str = "") -> Resolved:
         item.setdefault("_drive_id", remote.drive_id)
         return Resolved(graph, acct, remote.name, item, "/" + path.strip("/") if path.strip("/") else "")
 
+    link = own_link(sp, target, hosts)
+    if link is not None:
+        acct = account or link.get("account", "")
+        if link.get("drive_id") and link.get("item_id"):
+            return by_ids(sp, link["drive_id"], link["item_id"], acct)
+        if link.get("target") and link["target"].strip() != target:
+            return resolve(sp, link["target"], acct)
+        raise SPFError(f"{short(target)} is this server's own address but names no drive_id and item_id: "
+                       f"pass drive_id and item_id (from sp_list_items or sp_get_item) instead", "bad_target")
+
     hit = match_remote(sp_remotes.by_name(store), target)
     if hit:
         name, rel = hit
@@ -163,7 +214,9 @@ def resolve(sp: SharePoint, target: str, account: str = "") -> Resolved:
         raise SPFError("No Microsoft accounts yet: an admin adds one on the Microsoft accounts screen", "no_account")
     if last is not None and last.reason not in ("not_found", "refresh_failed"):
         raise last
-    raise SPFError(f"No Microsoft account here can open that address (tried {', '.join(tried)})", "not_found")
+    raise SPFError(f"No Microsoft account here can open {short(target)}: tried Graph's /shares with "
+                   f"{', '.join(tried)}, and each was refused. If you can list the file, pass drive_id and item_id (from sp_list_items "
+                   f"or sp_get_item) with account instead", "not_found")
 
 
 def row(resolved_account: str, item: dict[str, Any], path: str, drive_id: str = "") -> dict[str, Any]:
@@ -179,6 +232,8 @@ def row(resolved_account: str, item: dict[str, Any], path: str, drive_id: str = 
         "web_url": item.get("webUrl", ""),
         "file_url": item.get("webDavUrl", ""),
         "account": resolved_account,
+        "etag": item.get("eTag", ""),
+        "ctag": item.get("cTag", ""),
     }
 
 
