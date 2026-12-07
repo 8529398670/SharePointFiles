@@ -158,8 +158,9 @@ To run `spf` from any folder, link it onto your PATH, for example
 ## Editing files from other scripts
 
 `sharepointfiles.files` opens one file by its SharePoint URL (as shown in the file's Properties),
-by `remote:path`, or by `(remote, path)`, downloads it, and uploads it back. It needs
-`pip install -e '.[pptx]'` for python-pptx.
+by `remote:path`, or by `(remote, path)`, downloads it, and uploads it back. Install the library for the file type you edit:
+`pip install -e '.[pptx]'` (python-pptx), `'.[docx]'` (python-docx), `'.[xlsx]'` (openpyxl),
+or `'.[office]'` for all three.
 
 ```python
 from sharepointfiles.files import open_pptx, save_pptx
@@ -170,15 +171,34 @@ prs.slides[0].shapes.title.text = "New title"
 save_pptx(prs, ref)
 ```
 
+Word and Excel files work the same way:
+
+```python
+from sharepointfiles.files import open_docx, save_docx, open_xlsx, save_xlsx
+
+doc, ref = open_docx("Lab:Reports/Summary.docx")
+doc.add_paragraph("Added from a script.")
+save_docx(doc, ref)
+
+wb, ref = open_xlsx("Lab:Data/Results.xlsx")
+wb["Sheet1"]["A1"] = "Updated"
+save_xlsx(wb, ref)
+```
+
 A URL inside a remote's library uses that remote's account; any other URL is resolved by Graph
 with the default account. The config is `./config/config.yaml` if it exists, otherwise this
 project's `config/config.yaml`, so scripts can run from any folder (or pass `config=`).
 
 Saving sends the eTag read at open time: if the file changed on SharePoint in between,
-`FileChangedError` is raised instead of overwriting it (`save_pptx(prs, ref, force=True)` overwrites).
+`FileChangedError` is raised instead of overwriting it (`save_pptx(prs, ref, force=True)` overwrites;
+the same for `save_docx` and `save_xlsx`).
 `FileLockedError` means SharePoint has the file locked. This is download-edit-upload, not live
-co-authoring, and python-pptx only keeps the parts of a deck it understands, so check a deck
-after its first round trip. For other file types use `resolve`, `download` and `upload` directly.
+co-authoring, and python-pptx, python-docx and openpyxl only keep the parts of a file they
+understand, so check a file after its first round trip. openpyxl in particular drops charts,
+images and pivot tables it cannot rebuild, and a workbook saved by it has no cached formula
+results until Excel recalculates it; never save one opened with `data_only=True`, which replaces
+formulas with values. `open_xlsx` keeps macros in `.xlsm` files. For other file types use
+`resolve`, `download` and `upload` directly.
 
 ## Configuration
 
@@ -229,7 +249,8 @@ not kept; keep notes in `config.example.yaml`.
   on 429 and 5xx.
 - **Reading .pptx:** gets the item's `@microsoft.graph.downloadUrl`, wraps it in a seekable
   `HttpRangeFile` (one HTTP Range request per read) behind `io.BufferedReader`, opens it with
-  `zipfile`, and parses only `ppt/slides/slideN.xml` for `<a:t>` text.
+  `zipfile`, reads the deck order from `ppt/presentation.xml` and its rels, and parses only the slide XML
+  for `<a:t>` text.
 - **Reading .docx:** the same range reads, fetching only the XML parts (`word/document.xml`,
   styles, numbering, comments, notes, headers); tracked changes read as accepted.
 - **Reading .xlsx:** the same range reads: the workbook's small parts, its shared text, and only
@@ -260,8 +281,8 @@ pyproject.toml
 
 ## Known limits
 
-- Slides come out in file-number order; the true order is in `ppt/presentation.xml` and its rels.
-- Speaker notes (`ppt/notesSlides/`) are not read yet.
+- Plain `pptx` output is slide text only; speaker notes come with `pptx --layout` (and the
+  server's `sp_read_pptx` with `detail=layout`).
 - `/root/delta` would be faster than a recursive walk for big libraries (needs the path
   rebuilt from `parentReference.id`).
 

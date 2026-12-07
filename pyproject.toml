@@ -5,12 +5,15 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "SharePointFiles"
 version = "0.2.0"
-description = "rclone-style OneDrive/SharePoint walker that reads .pptx text without full downloads"
+description = "rclone-style OneDrive/SharePoint walker that reads .pptx, .docx and .xlsx without full downloads"
 requires-python = ">=3.9"
 dependencies = ["pyyaml", "requests"]
 
 [project.optional-dependencies]
 pptx = ["python-pptx"]
+docx = ["python-docx"]
+xlsx = ["openpyxl"]
+office = ["python-pptx", "python-docx", "openpyxl"]
 
 [project.scripts]
 sharepointfiles = "sharepointfiles.cli:main"

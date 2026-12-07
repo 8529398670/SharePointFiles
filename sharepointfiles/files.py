@@ -6,6 +6,8 @@
     prs.slides[0].shapes.title.text = "New title"
     save_pptx(prs, ref)
 
+open_docx/save_docx (python-docx) and open_xlsx/save_xlsx (openpyxl) work the same way.
+
 A file can be named three ways:
     open_pptx("https://host/sites/x/Shared Documents/a/b.pptx")   # URL as shown in Properties
     open_pptx("CoNNECT", "a/b.pptx")                              # remote + path in that library
@@ -146,6 +148,12 @@ def upload(ref, data, force=False):
     return ref
 
 
+def _save(doc, ref, force):
+    buf = io.BytesIO()
+    doc.save(buf)
+    return upload(ref, buf.getvalue(), force)
+
+
 def open_pptx(target, path=None, config=None, account=None):
     """Download a .pptx and open it with python-pptx. Returns (Presentation, SPFile)."""
     from pptx import Presentation  # optional dependency: pip install python-pptx
@@ -156,6 +164,36 @@ def open_pptx(target, path=None, config=None, account=None):
 
 def save_pptx(prs, ref, force=False):
     """Upload a python-pptx Presentation back to the file it was opened from."""
-    buf = io.BytesIO()
-    prs.save(buf)
-    return upload(ref, buf.getvalue(), force)
+    return _save(prs, ref, force)
+
+
+def open_docx(target, path=None, config=None, account=None):
+    """Download a .docx and open it with python-docx. Returns (Document, SPFile)."""
+    from docx import Document  # optional dependency: pip install python-docx
+
+    ref = resolve(target, path, config, account)
+    return Document(io.BytesIO(download(ref))), ref
+
+
+def save_docx(doc, ref, force=False):
+    """Upload a python-docx Document back to the file it was opened from."""
+    return _save(doc, ref, force)
+
+
+def open_xlsx(target, path=None, config=None, account=None, **load_kwargs):
+    """Download a .xlsx (or .xlsm) and open it with openpyxl. Returns (Workbook, SPFile).
+
+    load_kwargs go to openpyxl.load_workbook. keep_vba defaults to True for .xlsm so macros
+    survive the round trip. Do not pass data_only=True if the workbook will be saved: openpyxl
+    would then write cached values in place of the formulas.
+    """
+    from openpyxl import load_workbook  # optional dependency: pip install openpyxl
+
+    ref = resolve(target, path, config, account)
+    load_kwargs.setdefault("keep_vba", ref.name.lower().endswith(".xlsm"))
+    return load_workbook(io.BytesIO(download(ref)), **load_kwargs), ref
+
+
+def save_xlsx(wb, ref, force=False):
+    """Upload an openpyxl Workbook back to the file it was opened from."""
+    return _save(wb, ref, force)
