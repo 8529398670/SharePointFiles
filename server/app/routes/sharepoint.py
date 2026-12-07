@@ -652,7 +652,7 @@ class Media(RequestType):
     drive_id: DriveID = ""
     item_id: ItemID = ""
     account: AccountName = ""
-    parts: Annotated[str, QUERY, Meta(max_length=4000, description="Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout or sp_read_docx names them: ppt/media/image3.png,ppt/fonts/font1.fntdata or word/media/image1.png. At most 50, and 4 MB together.", extra={"error": "parts must be at most 4000 characters"})] = ""
+    parts: Annotated[str, QUERY, Meta(max_length=4000, description="Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout or sp_read_docx names them: ppt/media/image3.png,ppt/fonts/font1.fntdata or word/media/image1.png (or xl/media/... in a workbook). At most 50, and 4 MB together.", extra={"error": "parts must be at most 4000 characters"})] = ""
     fonts: Annotated[Literal["raw", "ttf"], QUERY, Meta(description="raw (the default): font parts as stored, usually compressed Embedded OpenType that browsers cannot load. ttf: each font part unpacked to a plain TrueType font (font/ttf) a browser's @font-face or any OS can use.")] = "raw"  # type: ignore[assignment]
 
 

@@ -3339,7 +3339,7 @@
             "type": "string"
           },
           "parts": {
-            "description": "Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout or sp_read_docx names them: ppt/media/image3.png,ppt/fonts/font1.fntdata or word/media/image1.png. At most 50, and 4 MB together.",
+            "description": "Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout or sp_read_docx names them: ppt/media/image3.png,ppt/fonts/font1.fntdata or word/media/image1.png (or xl/media/... in a workbook). At most 50, and 4 MB together.",
             "maxLength": 4000,
             "type": "string"
           },
@@ -3470,6 +3470,76 @@
       "name": "sp_read_pptx",
       "route": "GET /api/sp/pptx",
       "title": "Read a presentation"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true,
+        "title": "Read an Excel workbook"
+      },
+      "description": "The cells of one sheet of a .xlsx: values as a grid (text, numbers, true/false, dates as ISO text, errors), every formula by its cell (shared formulas written out), notes, and merged ranges; or as a Markdown table. detail=sheets lists the workbook's sheets (used range, hidden or not, Excel tables with their columns, a change hash), named ranges and properties without reading any cells. Values are the ones Excel saved: formulas are not recalculated, and number formats other than dates are not applied. Read in place with HTTP range requests: only the workbook's small parts, its shared text and the sheet asked for, which is left as soon as the range is read. A .xls or .xlsb cannot be read here: sp_render draws it. Give target, or drive_id, item_id and account from sp_list_items. Start with detail=sheets to see the sheets and their used ranges, then read one with sheet= and range= (detail=markdown is the most compact to read). For a big sheet, follow next_range while truncated is true. Keep the ctag and pass it as if_none_match next time; the sheets' hashes tell which sheets changed.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account.",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "detail": {
+            "default": "values",
+            "description": "values (the default): one sheet's cells as a grid, with formulas, comments and merged ranges. markdown: the same cells as a Markdown table headed by column letters and row numbers. sheets: only the workbook's sheets (used range, tables, hash), named ranges and properties: small, and the way to find what to read.",
+            "enum": [
+              "values",
+              "markdown",
+              "sheets"
+            ],
+            "type": "string"
+          },
+          "drive_id": {
+            "description": "With item_id, instead of target: from sp_list_items or sp_get_item.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "if_none_match": {
+            "description": "A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read.",
+            "maxLength": 400,
+            "type": "string"
+          },
+          "item_id": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "max_cells": {
+            "default": 5000,
+            "description": "The most cells with something in them to return, 1 to 50000; default 5000. A range with no end stops at the first row past it, with truncated and next_range; a closed range holding more is refused.",
+            "maximum": 50000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "range": {
+            "description": "The cells to read: A1:F50, a cell (B7), whole columns (B:D), whole rows (5:20) or to the sheet's end (A30:H). Default: the whole sheet, up to max_cells.",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "sheet": {
+            "description": "The sheet to read, by name (case ignored) or by place from 1. Default: the first visible worksheet.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "target": {
+            "description": "What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id.",
+            "maxLength": 4000,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "sp_read_xlsx",
+      "route": "GET /api/sp/xlsx",
+      "title": "Read an Excel workbook"
     },
     {
       "adminOnly": false,

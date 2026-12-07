@@ -1,7 +1,7 @@
 # SharePointFiles
 
-Walk SharePoint and OneDrive libraries from Python and read the text of `.pptx` and
-`.docx` files without downloading them, rclone-style.
+Walk SharePoint and OneDrive libraries from Python and read `.pptx`, `.docx` and
+`.xlsx` files without downloading them, rclone-style.
 
 - Logs in once per account with a browser; tokens are refreshed and saved on every run.
 - Several accounts (logins) side by side; each remote remembers which account it uses.
@@ -123,6 +123,9 @@ The name `me` is reserved for your own OneDrive.
 | `docx <drive_id> <item_id>` | Print a `.docx` as Markdown: headings, lists, tables, links, footnotes |
 | `docx --json <drive_id> <item_id>` | Print a `.docx`'s blocks, comments, notes, headers and footers as JSON |
 | `docx --outline <drive_id> <item_id>` | Print a `.docx`'s headings with block ranges and change hashes as JSON |
+| `xlsx <drive_id> <item_id>` | Print a `.xlsx`'s sheets, used ranges, tables and named ranges as JSON |
+| `xlsx <drive_id> <item_id> <sheet> [range]` | Print a sheet's cells (or a range such as `A1:F50`) as a Markdown table |
+| `xlsx --json <drive_id> <item_id> <sheet> [range]` | Print a sheet's values, formulas, notes and merged ranges as JSON |
 | `download <url \| remote:path> [-o FILE]` | Download a whole file (to its own name in the current folder by default) |
 | `open <url \| remote:path>` | Open a file in desktop PowerPoint/Word/Excel (co-authoring), others in the browser |
 | `open --web <url \| remote:path>` | Open a file in Office for the web (default browser) |
@@ -229,6 +232,8 @@ not kept; keep notes in `config.example.yaml`.
   `zipfile`, and parses only `ppt/slides/slideN.xml` for `<a:t>` text.
 - **Reading .docx:** the same range reads, fetching only the XML parts (`word/document.xml`,
   styles, numbering, comments, notes, headers); tracked changes read as accepted.
+- **Reading .xlsx:** the same range reads: the workbook's small parts, its shared text, and only
+  the sheet asked for, streamed and left once the range is read. Values are as Excel saved them.
 
 ## Code layout
 
@@ -240,6 +245,7 @@ sharepointfiles/
   graph.py    Graph client: drives, library picking, recursive walk
   pptx.py     HttpRangeFile and slide text extraction
   docx.py     Word text in reading order, Markdown and outline
+  xlsx.py     Excel sheets, cells, formulas and notes
 config/
   config.example.yaml
 pyproject.toml

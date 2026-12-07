@@ -20,12 +20,15 @@
   sharepointfiles docx <drive_id> <item_id>               # a Word document as Markdown
   sharepointfiles docx --json <drive_id> <item_id>        # its blocks, comments, notes, headers, as JSON
   sharepointfiles docx --outline <drive_id> <item_id>     # its headings, block ranges and hashes, as JSON
+  sharepointfiles xlsx <drive_id> <item_id>               # sheets, tables and named ranges, as JSON
+  sharepointfiles xlsx <drive_id> <item_id> <sheet> [range]   # a sheet's cells as a Markdown table
+  sharepointfiles xlsx --json <drive_id> <item_id> <sheet> [range]   # values, formulas, notes, as JSON
   sharepointfiles download <url | remote:path> [-o FILE]  # whole file (default: its own name here)
   sharepointfiles open <url | remote:path>                # open in desktop Word/Excel/PowerPoint
   sharepointfiles open --web <url | remote:path>          # open in Office for the web (browser)
 
 Remotes remember the account they were added with; --account picks the account for
-login, import, remote add, ls me, ls <host> <site-path>, pptx, docx and download.
+login, import, remote add, ls me, ls <host> <site-path>, pptx, docx, xlsx and download.
 """
 import json
 import os
@@ -37,7 +40,7 @@ from .auth import get_token, import_rclone, login
 from .config import Config
 from .files import direct_url, download, resolve
 from .graph import Graph
-from . import docx
+from . import docx, xlsx
 from .pptx import slide_texts
 from .pptx_layout import deck_index, deck_layout
 
@@ -165,6 +168,20 @@ def main(argv=None):
         else:
             out = {**doc, "blocks": [docx.public(b) for b in doc["blocks"]]}
         json.dump(out, sys.stdout, indent=1, ensure_ascii=False)
+        print()
+    elif a[0] == "xlsx" and len(a) == 3:
+        json.dump(xlsx.read_overview(graph(), a[1], a[2]), sys.stdout, indent=1, ensure_ascii=False)
+        print()
+    elif a[0] == "xlsx" and len(a) in (4, 5) and a[1] != "--json":
+        cells = xlsx.read_cells(graph(), a[1], a[2], sheet=a[3], cell_range=a[4] if len(a) == 5 else "",
+                                max_cells=50000)
+        sys.stdout.write(xlsx.to_markdown(cells))
+        if cells.get("truncated"):
+            print(f"(truncated: next range {cells['next_range']})", file=sys.stderr)
+    elif a[0] == "xlsx" and len(a) in (5, 6) and a[1] == "--json":
+        cells = xlsx.read_cells(graph(), a[2], a[3], sheet=a[4], cell_range=a[5] if len(a) == 6 else "",
+                                max_cells=50000)
+        json.dump(cells, sys.stdout, indent=1, ensure_ascii=False, default=str)
         print()
     elif a[0] == "download" and len(a) in (2, 4) and (len(a) == 2 or a[2] in ("-o", "--output")):
         ref = resolve(a[1], config=cfg, account=account)

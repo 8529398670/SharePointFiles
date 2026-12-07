@@ -88,6 +88,7 @@ Every tool POST /mcp offers. Written by scripts/api_docs.sh from the registered 
 | [`sp_media`](#sp_media) | [`GET /api/sp/media`](api.md#get-apispmedia) | any key | Read pictures and fonts from a presentation or document |
 | [`sp_read_docx`](#sp_read_docx) | [`GET /api/sp/docx`](api.md#get-apispdocx) | any key | Read a Word document |
 | [`sp_read_pptx`](#sp_read_pptx) | [`GET /api/sp/pptx`](api.md#get-apisppptx) | any key | Read a presentation |
+| [`sp_read_xlsx`](#sp_read_xlsx) | [`GET /api/sp/xlsx`](api.md#get-apispxlsx) | any key | Read an Excel workbook |
 | [`sp_render`](#sp_render) | [`GET /api/sp/render`](api.md#get-apisprender) | any key | Render a presentation, document or spreadsheet |
 | [`sp_restore_account`](#sp_restore_account) | [`POST /api/admin/sp/accounts/{name}/restore`](api.md#post-apiadminspaccountsnamerestore) | admin keys | Put a deleted Microsoft account back (admin) |
 | [`sp_restore_account_bulk`](#sp_restore_account_bulk) | [`POST /api/bulk/admin/sp/accounts/restore`](api.md#post-apibulkadminspaccountsrestore) | admin keys | Put a deleted Microsoft account back, for many at once (admin) |
@@ -1461,7 +1462,7 @@ The bytes of some parts of a .pptx or .docx (pictures, embedded fonts; any zip e
 | `drive_id` | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
 | `fonts` | string | no | one of `raw`, `ttf`; default `raw` | raw (the default): font parts as stored, usually compressed Embedded OpenType that browsers cannot load. ttf: each font part unpacked to a plain TrueType font (font/ttf) a browser's @font-face or any OS can use. |
 | `item_id` | string | no | at most 200 characters |  |
-| `parts` | string | no | at most 4000 characters | Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout or sp_read_docx names them: ppt/media/image3.png,ppt/fonts/font1.fntdata or word/media/image1.png. At most 50, and 4 MB together. |
+| `parts` | string | no | at most 4000 characters | Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout or sp_read_docx names them: ppt/media/image3.png,ppt/fonts/font1.fntdata or word/media/image1.png (or xl/media/... in a workbook). At most 50, and 4 MB together. |
 | `target` | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
 
 ## sp_read_docx
@@ -1506,6 +1507,30 @@ The text on every slide of a .pptx, or with detail=layout everything needed to r
 | `if_none_match` | string | no | at most 400 characters | A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read. |
 | `item_id` | string | no | at most 200 characters |  |
 | `slides` | string | no | at most 2000 characters | With detail=text or layout, read only these slides, comma-separated: id:256 is the slide with that id (stable when slides are moved), a bare number such as 3 is the slide's place in the deck, from 1. Such as 3,id:257. Only their parts are fetched. A slide the deck lacks is refused. Default: every slide. |
+| `target` | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
+
+## sp_read_xlsx
+
+The cells of one sheet of a .xlsx: values as a grid (text, numbers, true/false, dates as ISO text, errors), every formula by its cell (shared formulas written out), notes, and merged ranges; or as a Markdown table. detail=sheets lists the workbook's sheets (used range, hidden or not, Excel tables with their columns, a change hash), named ranges and properties without reading any cells. Values are the ones Excel saved: formulas are not recalculated, and number formats other than dates are not applied. Read in place with HTTP range requests: only the workbook's small parts, its shared text and the sheet asked for, which is left as soon as the range is read. A .xls or .xlsb cannot be read here: sp_render draws it. Give target, or drive_id, item_id and account from sp_list_items. Start with detail=sheets to see the sheets and their used ranges, then read one with sheet= and range= (detail=markdown is the most compact to read). For a big sheet, follow next_range while truncated is true. Keep the ctag and pass it as if_none_match next time; the sheets' hashes tell which sheets changed.
+
+|  |  |
+|---|---|
+| Route | [`GET /api/sp/xlsx`](api.md#get-apispxlsx) |
+| Read only | yes |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `account` | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
+| `detail` | string | no | one of `values`, `markdown`, `sheets`; default `values` | values (the default): one sheet's cells as a grid, with formulas, comments and merged ranges. markdown: the same cells as a Markdown table headed by column letters and row numbers. sheets: only the workbook's sheets (used range, tables, hash), named ranges and properties: small, and the way to find what to read. |
+| `drive_id` | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
+| `if_none_match` | string | no | at most 400 characters | A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read. |
+| `item_id` | string | no | at most 200 characters |  |
+| `max_cells` | integer | no | 1 to 50000; default `5000` | The most cells with something in them to return, 1 to 50000; default 5000. A range with no end stops at the first row past it, with truncated and next_range; a closed range holding more is refused. |
+| `range` | string | no | at most 40 characters | The cells to read: A1:F50, a cell (B7), whole columns (B:D), whole rows (5:20) or to the sheet's end (A30:H). Default: the whole sheet, up to max_cells. |
+| `sheet` | string | no | at most 200 characters | The sheet to read, by name (case ignored) or by place from 1. Default: the first visible worksheet. |
 | `target` | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
 
 ## sp_render
