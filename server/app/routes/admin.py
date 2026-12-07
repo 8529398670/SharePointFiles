@@ -95,6 +95,7 @@ class UserRow(Reply):
     password_blocked: Annotated[bool, Meta(extra_json_schema={"x-feature": "passwords"})]
     two_factor: Annotated[bool, Meta(extra_json_schema={"x-feature": "two_factor"})]
     login_link: Annotated[LoginLink | None, Meta(description="The account's live login link, or null.")]
+    sp_writes: Annotated[bool, Meta(description="Whether the account has turned on its own SharePoint writes.")]
 
 
 class ListUsers(Page):
@@ -142,6 +143,7 @@ def user_rows(store: Store, query: str = "") -> list[UserRow]:
             password_blocked=u.password_blocked,
             two_factor=two_factor.is_on(u),
             login_link=msgspec.convert(links[u.id], LoginLink) if u.id in links else None,
+            sp_writes=u.sp_writes,
         )
         for u in users.list_users(store)
         if wanted in u.display_name.lower() or wanted in (u.username or "").lower()

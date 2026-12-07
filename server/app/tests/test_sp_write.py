@@ -1,5 +1,5 @@
 """Writing to SharePoint: sp_upload and sp_replace, the writable flag on
-remotes, and the switch. Graph (and the upload session's own address) are
+remotes, and the switches: config, everyone's, and each person's own. Graph (and the upload session's own address) are
 faked; the bytes come from this server's own files, as an agent sends them."""
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from unittest import mock
 import requests
 
 from app.models import files as file_models
-from app.models import ms_accounts, sp_remotes
+from app.models import ms_accounts, sp_remotes, sp_writes, users
 from app.tests.route_support import RoutesTestCase
 from app.tests.test_sp_pptx import http_error
 from sharepointfiles import upload
@@ -121,6 +121,9 @@ class SharePointWriteTest(RoutesTestCase):
         patcher = mock.patch("sharepointfiles.upload.requests", self.graph)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # Both switches on: the tests below the first few are about the writes.
+        sp_writes.set_global(self.store, True, self.owner.id)
+        sp_writes.set_user(self.store, self.owner.id, True, self.owner.id)
 
     def stored(self, data: bytes, name: str = "Talk.pptx") -> str:
         """One of the key owner's files on this server, finished."""
@@ -263,3 +266,70 @@ class SharePointWriteTest(RoutesTestCase):
         names = [t["name"] for t in tools["result"]["tools"]]
         self.assertIn("sp_upload", names)
         self.assertIn("sp_replace", names)
+
+    def test_writes_need_the_switch_for_everyone_and_your_own(self) -> None:
+        self.writable()
+        file_id = self.stored(b"abc")
+        # Everyone's switch off: refused before Graph is asked anything.
+        sp_writes.set_global(self.store, False, None)
+        status, body = self.upload(file_id=file_id, drive_id=DRIVE, item_id=FOLDER, name="A.pptx")
+        self.assertEqual(status, 403, body)
+        self.assertIn("for everyone", body["error"])
+        self.assertEqual(self.graph.writes, [])
+
+        # Only an admin's browser session turns it on: not a key, not a user.
+        status, _ = self.call("POST", "/api/admin/sp/writes", key=self.admin_key, body={"on": True})
+        self.assertIn(status, (401, 403))
+        status, _ = self.call("POST", "/api/admin/sp/writes", cookie=self.user_cookie,
+                              body={"on": True, "csrf_token": self.csrf(self.user_cookie)})
+        self.assertEqual(status, 403)
+        status, body = self.call("POST", "/api/admin/sp/writes", cookie=self.owner_cookie,
+                                 body={"on": True, "csrf_token": self.csrf(self.owner_cookie)})
+        self.assertEqual((status, body["on"]), (200, True), body)
+        status, body = self.call("GET", "/api/admin/sp/app", key=self.admin_key)
+        self.assertTrue(body["writes_on"])
+
+        # Your own switch off: refused, and a key cannot turn it back on.
+        sp_writes.set_user(self.store, self.owner.id, False, None)
+        status, body = self.upload(file_id=file_id, drive_id=DRIVE, item_id=FOLDER, name="A.pptx")
+        self.assertEqual(status, 403, body)
+        self.assertIn("Account screen", body["error"])
+        status, _ = self.call("POST", "/api/account/sp-writes", key=self.user_key, body={"on": True})
+        self.assertIn(status, (401, 403))
+        status, me = self.call("GET", "/api/me", key=self.user_key)
+        self.assertEqual((me["sp_write_enabled"], me["sp_writes_global"], me["sp_writes"]), (True, True, False))
+
+        status, body = self.call("POST", "/api/account/sp-writes", cookie=self.owner_cookie,
+                                 body={"on": True, "csrf_token": self.csrf(self.owner_cookie)})
+        self.assertEqual((status, body["sp_writes"]), (200, True), body)
+        status, body = self.upload(file_id=file_id, drive_id=DRIVE, item_id=FOLDER, name="A.pptx")
+        self.assertEqual(status, 200, body)
+
+    def test_an_admin_switches_someone_elses_writes_off_but_never_on(self) -> None:
+        cookie = self.user_cookie
+        status, body = self.call("POST", "/api/account/sp-writes", cookie=cookie,
+                                 body={"on": True, "csrf_token": self.csrf(cookie)})
+        self.assertEqual(status, 200, body)
+        status, listed = self.call("GET", "/api/admin/users", key=self.admin_key)
+        self.assertEqual({u["id"]: u["sp_writes"] for u in listed["users"]}[self.user.id], True)
+
+        status, body = self.call("POST", f"/api/admin/users/{self.user.id}/sp-writes-off", key=self.admin_key)
+        self.assertEqual(status, 200, body)
+        self.assertFalse(users.get_user(self.store, self.user.id).sp_writes)
+
+        # Only the owner does it to another admin, and nobody to the owner.
+        other = self.session(self.admin.id)
+        status, _ = self.call("POST", f"/api/admin/users/{self.owner.id}/sp-writes-off", cookie=other,
+                              body={"csrf_token": self.csrf(other)})
+        self.assertEqual(status, 403)
+        self.assertTrue(users.get_user(self.store, self.owner.id).sp_writes)
+
+    def test_the_switches_are_not_there_while_config_says_no(self) -> None:
+        cfg = self.holder.get()
+        self.set_config(sharepoint=replace(cfg.sharepoint, write_enabled=False))
+        for path in ("/api/account/sp-writes", "/api/admin/sp/writes"):
+            status, _ = self.call("POST", path, cookie=self.owner_cookie,
+                                  body={"on": True, "csrf_token": self.csrf(self.owner_cookie)})
+            self.assertEqual(status, 404, path)
+        status, me = self.call("GET", "/api/me", key=self.user_key)
+        self.assertFalse(me["sp_write_enabled"])

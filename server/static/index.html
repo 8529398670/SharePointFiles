@@ -320,6 +320,19 @@
             </div>
           </section>
 
+          <!-- Only while sharepoint.write_enabled is on, in a browser session; see sp_writes.js. -->
+          <section class="card" data-write id="sp-writes-panel" data-path="/account/sharepoint-writes" hidden>
+            <div class="card-body">
+              <h3 class="card-title" data-i18n="sp_writes.heading"></h3>
+              <p class="text-body-secondary" data-i18n="sp_writes.description"></p>
+              <div class="form-check form-switch">
+                <input id="sp-writes-mine" class="form-check-input" type="checkbox" role="switch" />
+                <label for="sp-writes-mine" class="form-check-label" data-i18n="sp_writes.mine_label"></label>
+              </div>
+              <p id="sp-writes-global-note" class="form-text mb-0" hidden></p>
+            </div>
+          </section>
+
           <!-- Only while the owner has auth.two_factor on; see two_factor.js. -->
           <section class="card" data-write id="two-factor-panel" data-path="/account/two-factor" hidden>
             <div class="card-body">
@@ -768,6 +781,19 @@
         <section class="view view-wide" data-view="sp-remotes" data-path="/sharepoint/remotes" id="sp-remotes-panel" hidden>
           <h2 class="view-title" data-i18n="sharepoint.remotes_heading"></h2>
           <p class="view-description" data-i18n="sharepoint.remotes_description"></p>
+
+          <!-- Only while sharepoint.write_enabled is on; the switch is an admin's. See sp_writes.js. -->
+          <section id="sp-writes-global-card" class="card" hidden>
+            <div class="card-body">
+              <h3 class="card-title" data-i18n="sp_writes.global_heading"></h3>
+              <p class="text-body-secondary" data-i18n="sp_writes.global_description"></p>
+              <div id="sp-writes-global-switch" class="form-check form-switch mb-0" hidden>
+                <input id="sp-writes-global" class="form-check-input" type="checkbox" role="switch" />
+                <label for="sp-writes-global" class="form-check-label" data-i18n="sp_writes.global_label"></label>
+              </div>
+              <p id="sp-writes-global-status" class="mb-0" hidden></p>
+            </div>
+          </section>
 
           <section id="sp-remote-add-card" class="card" data-write hidden>
             <div class="card-body">
@@ -1643,6 +1669,7 @@
   <script src="/js/settings.js"></script>
   <script src="/js/sp_browse.js"></script>
   <script src="/js/sp_remotes.js"></script>
+  <script src="/js/sp_writes.js"></script>
   <script src="/js/sp_accounts.js"></script>
   <script src="/js/themes_editor.js"></script>
   <script src="/js/fresh.js"></script>

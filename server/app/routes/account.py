@@ -21,6 +21,7 @@ from app.models import to_iso
 from app.models import api_keys
 from app.models import passwords
 from app.models import pins
+from app.models import sp_writes
 from app.models import themes
 from app.models import two_factor
 from app.routes.api_docs_md import api_doc_url
@@ -92,6 +93,9 @@ class Me(Reply, kw_only=True):
     api_keys_enabled: Annotated[bool, Meta(extra_json_schema={"x-feature": "api_keys"})]
     mcp_enabled: Annotated[bool, Meta(description="server.mcp: whether POST /mcp answers.", extra_json_schema={"x-feature": "mcp"})]
     files_enabled: Annotated[bool, Meta(description="files.enabled: whether the Files screen and routes are on.", extra_json_schema={"x-feature": "files"})]
+    sp_write_enabled: Annotated[bool, Meta(description="sharepoint.write_enabled (with files.enabled): whether SharePoint writes exist here at all.")]
+    sp_writes_global: Annotated[bool, Meta(description="The admins' switch: whether SharePoint writes are on for everyone.")]
+    sp_writes: Annotated[bool, Meta(description="Your own switch: whether your account may write to SharePoint. A write needs all three.")]
     invite_links_enabled: Annotated[bool, Meta(description="Whether invite links are on.", extra_json_schema={"x-feature": "invite_links"})]
     webhooks_enabled: Annotated[bool, Meta(description="webhooks.enabled: whether webhooks are sent.", extra_json_schema={"x-feature": "webhooks"})]
     logs_enabled: Annotated[bool, Meta(extra_json_schema={"x-feature": "logs"})]
@@ -167,6 +171,9 @@ def me(request: Request) -> Me:
         api_keys_enabled=cfg.api_keys_enabled,
         mcp_enabled=cfg.mcp_enabled,
         files_enabled=cfg.files.enabled,
+        sp_write_enabled=cfg.sharepoint.write_enabled and cfg.files.enabled,
+        sp_writes_global=sp_writes.global_on(store),
+        sp_writes=actor.user.sp_writes,
         invite_links_enabled=cfg.invite_links_enabled,
         webhooks_enabled=cfg.webhooks.enabled,
         # Whether track.js sends anything, and whether it sends clicks.

@@ -22,7 +22,7 @@ from app.apidocs import NoInput
 from app.apidocs import Request as RequestType
 from app.core.logs import KIND_ADMIN
 from app.core.security import actor_from
-from app.models import ms_accounts, ms_app, sp_remotes, users
+from app.models import ms_accounts, ms_app, sp_remotes, sp_writes, users
 from app.models import webhooks
 from app.routes.helpers import Refused, get_store, refuse_key_born
 from app.routes.logs import audit, webhook_actor
@@ -230,6 +230,7 @@ class AppStatusReply(Reply):
     has_client_secret: Annotated[bool, Meta(description="Whether the client secret is set. It is never shown.")]
     write_enabled: Annotated[bool, Meta(description="sharepoint.write_enabled: whether writable remotes take uploads.")]
     write_scopes: Annotated[str, Meta(description="The scopes asked for when writing, and by a sign-in while writing is on.")]
+    writes_on: Annotated[bool, Meta(description="The admins' switch for everyone (POST /api/admin/sp/writes). Writes need it and write_enabled both.")]
 
 
 @route(
@@ -243,7 +244,8 @@ def app_status(request: Request, body: NoInput) -> AppStatusReply:
     cfg = get_sharepoint(request).settings.get().sharepoint
     return AppStatusReply(client_id=cfg.client_id, tenant=cfg.tenant, scopes=cfg.scopes,
                           redirect_uri=redirect_uri(cfg.redirect_port), has_client_secret=ms_app.has_secret(get_store(request)),
-                          write_enabled=cfg.write_enabled, write_scopes=cfg.write_scopes)
+                          write_enabled=cfg.write_enabled, write_scopes=cfg.write_scopes,
+                          writes_on=sp_writes.global_on(get_store(request)))
 
 
 # --- putting sign-ins on the server (browser session only) ---------------------

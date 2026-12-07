@@ -55,6 +55,7 @@ An error reply is a JSON object whose `error` says what went wrong.
 | POST | [`/api/account/sessions/{session_id}/label`](#post-apiaccountsessionssession_idlabel) | Name one of your devices | browser session or API key, anyone signed in |
 | POST | [`/api/account/sessions/{session_id}/revoke`](#post-apiaccountsessionssession_idrevoke) | Sign out one of your devices | browser session or API key, anyone signed in |
 | POST | [`/api/account/shortcuts`](#post-apiaccountshortcuts) | Change your keyboard shortcuts | browser session or API key, anyone signed in |
+| POST | [`/api/account/sp-writes`](#post-apiaccountsp-writes) | Let your account write to SharePoint | browser session only, anyone signed in |
 | POST | [`/api/account/theme`](#post-apiaccounttheme) | Pick your theme | browser session or API key, anyone signed in |
 | POST | [`/api/account/themes`](#post-apiaccountthemes) | Replace your own themes | browser session or API key, anyone signed in |
 | POST | [`/api/account/two-factor/confirm`](#post-apiaccounttwo-factorconfirm) | Turn two-factor on | browser session only, anyone signed in |
@@ -335,6 +336,30 @@ Replace your changed keyboard shortcuts: action name to binding, such as "search
 |---|---|---|---|---|
 | `ok` | boolean | yes |  |  |
 | `shortcuts` | map of string | yes |  |  |
+
+### POST /api/account/sp-writes
+
+Let your account write to SharePoint
+
+Turn your own account's SharePoint writes on or off. Off by default: while it is off, sp_upload and sp_replace refuse you, from the browser, an API key or MCP alike. Only from a browser session, so nothing holding one of your keys can turn it on.
+
+|  |  |
+|---|---|
+| Who may call | browser session only, anyone signed in |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `on` | boolean | yes |  | true: writes on. false: read-only. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `sp_writes` | boolean | yes |  | Whether your account may write to SharePoint now. |
 
 ### POST /api/account/theme
 
@@ -1771,6 +1796,7 @@ Bring back a file you deleted, while it is still in the bin and your storage quo
 | POST | [`/api/admin/sp/remotes/{name}/writable`](#post-apiadminspremotesnamewritable) | Make a remote writable or read-only | browser session only, admins |
 | POST | [`/api/admin/sp/signin/finish`](#post-apiadminspsigninfinish) | Finish a Microsoft sign-in | browser session only, admins |
 | POST | [`/api/admin/sp/signin/start`](#post-apiadminspsigninstart) | Start a Microsoft sign-in | browser session only, admins |
+| POST | [`/api/admin/sp/writes`](#post-apiadminspwrites) | Turn SharePoint writes on or off for everyone | browser session only, admins |
 | POST | [`/api/bulk/admin/sp/accounts/delete`](#post-apibulkadminspaccountsdelete) | Delete a Microsoft account, for many at once | browser session or API key, admins |
 | POST | [`/api/bulk/admin/sp/accounts/restore`](#post-apibulkadminspaccountsrestore) | Put a deleted Microsoft account back, for many at once | browser session or API key, admins |
 | POST | [`/api/bulk/admin/sp/remotes/delete`](#post-apibulkadminspremotesdelete) | Delete a remote, for many at once | browser session or API key, admins |
@@ -1933,6 +1959,7 @@ The Microsoft app accounts sign in through: its id, tenant and scopes (sharepoin
 | `tenant` | string | yes |  |  |
 | `write_enabled` | boolean | yes |  | sharepoint.write_enabled: whether writable remotes take uploads. |
 | `write_scopes` | string | yes |  | The scopes asked for when writing, and by a sign-in while writing is on. |
+| `writes_on` | boolean | yes |  | The admins' switch for everyone (POST /api/admin/sp/writes). Writes need it and write_enabled both. |
 
 ### POST /api/admin/sp/client-secret
 
@@ -2162,6 +2189,30 @@ Sign a Microsoft account in on the server. Open authorize_url, sign in, and past
 | `authorize_url` | string | yes |  | Open this, and sign in with Microsoft. |
 | `expires_in_seconds` | integer | yes |  |  |
 | `redirect_uri` | string | yes |  | Where Microsoft sends the browser afterwards. That page does not load: copy its address. |
+
+### POST /api/admin/sp/writes
+
+Turn SharePoint writes on or off for everyone
+
+The admins' switch for every account: while it is off, no one may write, whatever their own switch says. Off by default. sharepoint.write_enabled in config.yaml stays the ceiling: while that is off, this answers 404.
+
+|  |  |
+|---|---|
+| Who may call | browser session only, admins |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `on` | boolean | yes |  | true: writes on. false: read-only. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `on` | boolean | yes |  | Whether SharePoint writes are on for everyone here. |
 
 ### POST /api/bulk/admin/sp/accounts/delete
 
@@ -2744,6 +2795,7 @@ The cells of one sheet of a .xlsx: values as a grid (text, numbers, true/false, 
 | POST | [`/api/admin/users/{user_id}/role`](#post-apiadminusersuser_idrole) | Change an account's role | browser session or API key, admins |
 | GET | [`/api/admin/users/{user_id}/sessions`](#get-apiadminusersuser_idsessions) | An account's signed-in devices | browser session or API key, admins |
 | POST | [`/api/admin/users/{user_id}/sessions/{session_id}/revoke`](#post-apiadminusersuser_idsessionssession_idrevoke) | Sign out one of an account's devices | browser session or API key, admins |
+| POST | [`/api/admin/users/{user_id}/sp-writes-off`](#post-apiadminusersuser_idsp-writes-off) | Switch off someone's SharePoint writes | browser session or API key, admins |
 | POST | [`/api/admin/users/{user_id}/theme`](#post-apiadminusersuser_idtheme) | Give an account a theme | browser session or API key, admins |
 | POST | [`/api/bulk/admin/users/cancel-login-link`](#post-apibulkadminuserscancel-login-link) | Stop an account's login link working, for many at once | browser session or API key, admins |
 | POST | [`/api/bulk/admin/users/delete`](#post-apibulkadminusersdelete) | Delete an account, for many at once | browser session or API key, admins |
@@ -3196,6 +3248,35 @@ Sign out one of an account's devices
 |---|---|---|---|---|---|
 | `user_id` | path | integer | yes | at least 1 | The account's id, from GET /api/admin/users (admin_list_users over MCP). |
 | `session_id` | path | string | yes |  | The device's id, from GET /api/account/sessions or GET /api/admin/users/{user_id}/sessions (list_my_sessions or admin_list_user_sessions over MCP). |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `ok` | boolean | yes |  |  |
+
+### POST /api/admin/users/{user_id}/sp-writes-off
+
+Switch off someone's SharePoint writes
+
+Make an account read-only for SharePoint. Only its owner turns it back on, from their own Account screen. Only the owner does this to another admin.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, admins |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `user_id` | path | integer | yes | at least 1 | The account's id, from GET /api/admin/users (admin_list_users over MCP). |
 
 **Request body**
 
@@ -5154,6 +5235,9 @@ One of these:
 | `show_about` | boolean | yes |  | app.show_about: whether the menu has About. |
 | `skill` | string | no |  | The webserver skill this app was scaffolded from (go-webserver or python-webserver), from its .skill-origin.yaml. Absent when that is not known. |
 | `skill_commit` | string | no |  | The skill's commit this app was scaffolded from or last upgraded to, from its .skill-origin.yaml. Absent when that is not known. |
+| `sp_write_enabled` | boolean | yes |  | sharepoint.write_enabled (with files.enabled): whether SharePoint writes exist here at all. |
+| `sp_writes` | boolean | yes |  | Your own switch: whether your account may write to SharePoint. A write needs all three. |
+| `sp_writes_global` | boolean | yes |  | The admins' switch: whether SharePoint writes are on for everyone. |
 | `theme_id` | string | yes |  | The theme you use. Empty: the first. |
 | `themes` | array of [`Theme`](#theme) or null | yes |  | Your themes (see the Theme schema): your own list, else the app's defaults, else null for the built-in ones. |
 | `themes_builtins` | integer | yes |  | Which built-in themes that list has seen (see builtins on POST /api/account/themes). |
@@ -5636,6 +5720,7 @@ One of these:
 | `owner` | boolean | yes |  |  |
 | `password_blocked` | boolean | yes |  |  |
 | `role` | string | yes | one of `admin`, `user`, `viewer` |  |
+| `sp_writes` | boolean | yes |  | Whether the account has turned on its own SharePoint writes. |
 | `two_factor` | boolean | yes |  |  |
 | `username` | string | yes |  | Empty until a password is set. |
 

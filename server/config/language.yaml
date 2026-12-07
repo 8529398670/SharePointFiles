@@ -661,6 +661,27 @@ pin:
   clear_confirm: "Remove your PIN? Anyone holding the invite link could then pick your name and sign in as you."
   cleared: "PIN removed."
 
+# Who may write to SharePoint: your own switch on the Account screen, and the
+# admins' switch for everyone at the top of the Remotes screen
+# (static/js/sp_writes.js). Only shown while sharepoint.write_enabled is on.
+sp_writes:
+  heading: "SharePoint writes"
+  description: "Off, your account only reads SharePoint, whatever you use: this site, an API key or an AI assistant over MCP. On, it may upload new files and replace files, in remotes an admin has made writable. Only you turn this on, and only here in a browser; an admin may switch it off."
+  mine_label: "Allow writes from my account"
+  mine_on: "Your account may write to SharePoint now."
+  mine_off: "Your account is read-only for SharePoint again."
+  global_off_note: "Writes are switched off for everyone at the moment, so this has no effect until an admin turns them on."
+  global_heading: "Writes to SharePoint"
+  global_description: "The switch for everyone here. While it is off, no one may write, whatever their own switch says. Each person must also turn on writes for their own account, and only remotes marked writable below take them."
+  global_label: "Allow writes for everyone"
+  global_status_on: "Writes are on for everyone who has switched on their own."
+  global_status_off: "Writes are off for everyone."
+  global_on_toast: "Writes to SharePoint are on for everyone who has switched on their own."
+  global_off_toast: "Writes to SharePoint are off for everyone."
+  badge: "Writes"
+  stop_button: "Stop writes"
+  stopped_toast: "{name} is read-only for SharePoint now."
+
 invite_links:
   empty: "No invite links yet."
   search_label: "Search by label or maker"
@@ -1003,7 +1024,7 @@ sharepoint:
 
   # Remotes
   remotes_heading: "Remotes"
-  remotes_description: "A remote is a name for a drive, so it can be used as a link: a OneDrive, a drive by its id, or a library on a SharePoint site. Every remote is read-only until an admin makes it writable, and writes need sharepoint.write_enabled on too."
+  remotes_description: "A remote is a name for a drive, so it can be used as a link: a OneDrive, a drive by its id, or a library on a SharePoint site. Every remote is read-only until an admin makes it writable. A write also needs writes on for everyone, and on for the person's own account."
   add_heading: "Add a remote"
   name_label: "Name"
   name_placeholder: "team-library"

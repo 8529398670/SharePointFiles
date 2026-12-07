@@ -201,6 +201,7 @@ const App = {
     loading.push( Files.init( me ) );
     loading.push( SpBrowse.init( me ) );
     loading.push( SpRemotes.init( me ) );
+    SpWrites.init( me );
     loading.push( SpAccounts.init( me ) );
     About.init( me );
 
@@ -577,6 +578,22 @@ const App = {
         } },
       } );
 
+      // Switching someone's SharePoint writes off; only they turn them on.
+      // Who may do it to whom follows the delete rules.
+      const canStopWrites = user.sp_writes && App.currentUser.sp_write_enabled && !user.owner &&
+        ( user.role !== "admin" || App.currentUser.is_owner || user.id === App.currentUser.id );
+      const writesButton = !canStopWrites ? null : Dom.el( "button" , {
+        class: "btn btn-sm btn-outline-secondary",
+        text: I18n.get( "sp_writes.stop_button" ),
+        on: { click: async function () {
+          try {
+            await Api.post( "/api/admin/users/" + user.id + "/sp-writes-off" );
+            await App.refreshUsers();
+            Dom.toast( I18n.get( "sp_writes.stopped_toast" ).replace( "{name}" , () => user.display_name ) , "ok" );
+          } catch ( error ) { App.showError( error.message ); }
+        } },
+      } );
+
       const ownerLabel = I18n.get( "admin.owner_label" );
       const roleText = user.owner && ownerLabel !== "" ? user.role + " (" + ownerLabel + ")" : user.role;
 
@@ -587,6 +604,7 @@ const App = {
       const username = user.username ? Dom.el( "div" , { class: "small text-body-secondary" , text: user.username } ) : null;
       const status = [ Dom.badge( I18n.get( statusKey ) , statusTone ) ];
       if ( user.two_factor ) status.push( Dom.el( "span" , { class: "ms-1" , children: [ Dom.badge( I18n.get( "admin.two_factor_badge" ) , "secondary" ) ] } ) );
+      if ( user.sp_writes && App.currentUser.sp_write_enabled ) status.push( Dom.el( "span" , { class: "ms-1" , children: [ Dom.badge( I18n.get( "sp_writes.badge" ) , "warning" ) ] } ) );
       if ( user.kind === "service" ) status.push( Dom.el( "span" , { class: "ms-1" , children: [ Dom.badge( I18n.get( "admin.service_badge" ) , "info" ) ] } ) );
       if ( user.expires_at && !user.expired ) status.push( Dom.el( "div" , { class: "small text-body-secondary" , children: [ document.createTextNode( I18n.get( "admin.expires_line" ).split( "{when}" )[ 0 ] ) , Dom.when( user.expires_at ) ] } ) );
       if ( user.login_link ) status.push( Dom.el( "div" , { class: "small text-body-secondary" , text: LoginLinks.live( user.login_link , "live" ) } ) );
@@ -602,6 +620,7 @@ const App = {
             cancelLinkButton,
             sessionsButton,
             passwordButton,
+            writesButton,
             resetButton,
             revokeButton,
             toggleButton,

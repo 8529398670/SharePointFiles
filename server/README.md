@@ -83,12 +83,25 @@ Limits worth knowing:
 
 ## Writing files
 
-Off by default. Two things turn it on, and both are needed:
+Off by default. Every one of these must be on, and each starts off:
 
-1. `sharepoint.write_enabled: true` in `config/config.yaml`. It applies live, without a restart.
-2. On the Remotes screen, an admin switches **Writes** on for each remote that should take
+1. `sharepoint.write_enabled: true` in `config/config.yaml` (the owner can also set it on the
+   Settings screen). It applies live, without a restart. This is the ceiling: while it is off,
+   the write routes and both switches below answer 404, and the MCP tools are not listed.
+2. **Writes for everyone**: the switch at the top of the Remotes screen. Any admin may flip
+   it, from their own browser session (`POST /api/admin/sp/writes`).
+3. **Each person's own switch**: "Allow writes from my account" on the Account screen. Only
+   the person turns theirs on, and only from a browser session
+   (`POST /api/account/sp-writes`), so an API key or an MCP client can never turn writing on
+   for itself. It covers the browser, that person's API keys and MCP alike. An admin may
+   switch anyone's off (**Stop writes** on the Users screen, or
+   `POST /api/admin/users/{id}/sp-writes-off`), never on; only the owner does this to
+   another admin.
+4. On the Remotes screen, an admin switches **Writes** on for each remote that should take
    uploads. Only an admin's own browser session can do this: an API key cannot make a
    remote writable. Adding a remote again under the same name makes it read-only again.
+
+A write refused by switch 2 or 3 answers 403 and says which one is off.
 
 Then users and admins (never viewers) can, over HTTP or MCP:
 

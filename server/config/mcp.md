@@ -1560,7 +1560,7 @@ A true picture of an Office file: Microsoft converts it to a PDF, and its pages 
 
 ## sp_replace
 
-Write one of your files on this server over an existing SharePoint or OneDrive file, keeping its name, address and sharing. if_match must be the etag of the version being replaced: if the file changed since, nothing is written and the answer is 409. SharePoint keeps the old version in the file's version history. Only in a remote an admin has marked writable, and only while sharepoint.write_enabled is on. Read the etag with sp_get_item right before, and send the bytes first: files_start_upload, its pieces, files_finish_upload. On a 409 for a changed file, read it again before deciding to replace it.
+Write one of your files on this server over an existing SharePoint or OneDrive file, keeping its name, address and sharing. if_match must be the etag of the version being replaced: if the file changed since, nothing is written and the answer is 409. SharePoint keeps the old version in the file's version history. Only in a remote an admin has marked writable, and only while sharepoint.write_enabled is on. Read the etag with sp_get_item right before, and send the bytes first: files_start_upload, its pieces, files_finish_upload. Needs writes on for everyone and for your own account, like sp_upload. On a 409 for a changed file, read it again before deciding to replace it.
 
 |  |  |
 |---|---|
@@ -1665,7 +1665,7 @@ The account used when a call names none and nothing else decides: me, a site's l
 
 ## sp_upload
 
-Put one of your files on this server into a SharePoint or OneDrive folder as a new file. Only into a remote an admin has marked writable, and only while sharepoint.write_enabled is on. A name already taken is a 409 unless conflict is rename; this never overwrites. Send the bytes first: files_start_upload, its pieces, files_finish_upload; then pass that id as file_id. The reply is the new item: keep its etag to replace it later with sp_replace.
+Put one of your files on this server into a SharePoint or OneDrive folder as a new file. Only into a remote an admin has marked writable, and only while sharepoint.write_enabled is on. A name already taken is a 409 unless conflict is rename; this never overwrites. Send the bytes first: files_start_upload, its pieces, files_finish_upload; then pass that id as file_id. Needs writes on for everyone (an admin) and for your own account (Allow writes on your Account screen, in a browser); a 403 says which is off. The reply is the new item: keep its etag to replace it later with sp_replace.
 
 |  |  |
 |---|---|

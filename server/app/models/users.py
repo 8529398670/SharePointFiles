@@ -113,6 +113,9 @@ class User:
     themes: list[dict[str, Any]] | None = None
     themes_builtins: int = 0
     theme_id: str = ""
+    # Whether this person lets their account write to SharePoint (see
+    # app/models/sp_writes.py). Older records have none: off.
+    sp_writes: bool = False
 
     @property
     def expired(self) -> bool:
@@ -157,6 +160,7 @@ class User:
             "themes": self.themes,
             "themes_builtins": self.themes_builtins,
             "theme_id": self.theme_id,
+            "sp_writes": self.sp_writes,
         }
 
     @classmethod
@@ -182,6 +186,7 @@ class User:
             themes=record.get("themes"),
             themes_builtins=record.get("themes_builtins", 0),
             theme_id=record.get("theme_id", ""),
+            sp_writes=bool(record.get("sp_writes", False)),
         )
 
 

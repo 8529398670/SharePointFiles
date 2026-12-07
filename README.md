@@ -14,8 +14,9 @@ Walk SharePoint and OneDrive libraries from Python and read `.pptx`, `.docx` and
 `server/` is a web server built on this package. It holds the accounts and remotes, so other
 machines, scripts and agents need only an API key (HTTP or MCP), and it can read straight from
 a sharing link. It imports `sharepointfiles` from here and reads with read-only scopes. It can
-also upload new files and replace a file's content, but only when that is switched on and
-only into remotes an admin marks writable. Accounts come
+also upload new files and replace a file's content, but only when that is switched on in
+config.yaml, by an admin for everyone, and by each person for their own account, and only
+into remotes an admin marks writable. Accounts come
 from this CLI's `config/config.yaml`, imported on its Microsoft accounts screen or with
 `scripts/run.sh manage sp-import ../config/config.yaml`. See [server/README.md](server/README.md).
 

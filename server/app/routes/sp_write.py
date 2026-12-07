@@ -2,9 +2,15 @@
 for an existing file. Nothing here edits inside a file, renames, moves or
 deletes.
 
-Three things must all hold before a write goes out:
+These must all hold before a write goes out (app/models/sp_writes.py):
 - sharepoint.write_enabled is on (and files.enabled, where the bytes come
   from); otherwise these routes answer 404, like any switched-off feature.
+- An admin has turned writes on for everyone here (POST /api/admin/sp/writes,
+  from a browser session).
+- The caller turned on their own account's writes (POST
+  /api/account/sp-writes, from a browser session): a key or an MCP client
+  cannot turn writing on for itself. An admin may switch it off for anyone
+  they may act on.
 - The destination's drive is a remote an admin marked writable, from a browser
   session (POST /api/admin/sp/remotes/{name}/writable): a key cannot widen
   what keys may write to. The write goes through that remote's own account.
@@ -31,14 +37,15 @@ import app.sp  # noqa: F401  (first: puts the sharepointfiles package on the pat
 from sharepointfiles import upload
 from sharepointfiles.errors import SPFError
 
-from app.apidocs import route
+from app.apidocs import ADMIN, SESSION_ONLY, Reply, route
 from app.apidocs import Request as RequestType
 from app.core.config import Config
 from app.core.logs import KIND_ADMIN
 from app.core.security import Guard, actor_from
 from app.models import files as file_models
-from app.models import sp_remotes
-from app.routes.helpers import Refused, get_config, get_store, not_found
+from app.models import sp_remotes, sp_writes, users
+from app.routes.admin import UserIDPath
+from app.routes.helpers import Refused, act_on_refusals, get_config, get_store, not_found, refuse_key_born
 from app.routes.logs import audit
 from app.routes.sharepoint import TAG, TARGET_HELP, ItemRow, own_hosts
 from app.routes.sp_helpers import get_sharepoint, sp_errors
@@ -86,6 +93,23 @@ class ReplaceFile(RequestType):
     drive_id: DriveID = ""
     item_id: ItemID = ""
     account: WriteAccount = ""
+
+
+GLOBAL_OFF = ("writing to SharePoint is switched off for everyone here: an admin turns it on at the top of "
+              "the Remotes screen")
+USER_OFF = ("your account is read-only for SharePoint: turn on Allow writes on your Account screen, from a "
+            "browser (an API key or MCP client cannot turn it on)")
+
+
+def check_writer(request: Request) -> None:
+    """403 unless writes are on for everyone and for the calling account."""
+    if not sp_writes.global_on(get_store(request)):
+        raise Refused(403, GLOBAL_OFF)
+    # The account as stored now, not as the request began: a switch flipped a
+    # moment ago counts.
+    user = users.get_user(get_store(request), actor_from(request).user.id)
+    if user is None or not user.sp_writes:
+        raise Refused(403, USER_OFF)
 
 
 def own_file(request: Request, file_id: str) -> file_models.File:
@@ -145,10 +169,12 @@ def item_reply(remote: sp_remotes.Remote, item: dict, drive_id: str) -> ItemRow:
     "into a remote an admin has marked writable, and only while sharepoint.write_enabled is on. A name already "
     "taken is a 409 unless conflict is rename; this never overwrites.",
     mcp_note="Send the bytes first: files_start_upload, its pieces, files_finish_upload; then pass that id as "
-    "file_id. The reply is the new item: keep its etag to replace it later with sp_replace.",
+    "file_id. Needs writes on for everyone (an admin) and for your own account (Allow writes on your Account "
+    "screen, in a browser); a 403 says which is off. The reply is the new item: keep its etag to replace it later with sp_replace.",
     mcp="sp_upload", enabled=sp_write_on,
 )
 def upload_file(request: Request, body: UploadFile) -> ItemRow:
+    check_writer(request)
     file = own_file(request, body.file_id)
     name = body.name.strip() or file.name
     sp = get_sharepoint(request)
@@ -178,10 +204,11 @@ def upload_file(request: Request, body: UploadFile) -> ItemRow:
     "since, nothing is written and the answer is 409. SharePoint keeps the old version in the file's version "
     "history. Only in a remote an admin has marked writable, and only while sharepoint.write_enabled is on.",
     mcp_note="Read the etag with sp_get_item right before, and send the bytes first: files_start_upload, its "
-    "pieces, files_finish_upload. On a 409 for a changed file, read it again before deciding to replace it.",
+    "pieces, files_finish_upload. Needs writes on for everyone and for your own account, like sp_upload. On a 409 for a changed file, read it again before deciding to replace it.",
     mcp="sp_replace", destructive=True, enabled=sp_write_on,
 )
 def replace_file(request: Request, body: ReplaceFile) -> ItemRow:
+    check_writer(request)
     file = own_file(request, body.file_id)
     sp = get_sharepoint(request)
     with sp_errors():
@@ -199,3 +226,71 @@ def replace_file(request: Request, body: ReplaceFile) -> ItemRow:
         "remote": remote.name, "path": reply.path, "item_id": reply.item_id, "size": reply.size, "file_id": file.id,
     })
     return reply
+
+
+# --- the switches ----------------------------------------------------------------
+
+
+class SetWrites(RequestType):
+    on: Annotated[bool, Meta(description="true: writes on. false: read-only.", extra={"error": "on must be true or false"})]
+
+
+class MyWritesReply(Reply):
+    sp_writes: Annotated[bool, Meta(description="Whether your account may write to SharePoint now.")]
+
+
+@route(
+    "POST /api/account/sp-writes", summary="Let your account write to SharePoint",
+    tag="Account", access=SESSION_ONLY, feature="sp_write",
+    description="Turn your own account's SharePoint writes on or off. Off by default: while it is off, sp_upload "
+    "and sp_replace refuse you, from the browser, an API key or MCP alike. Only from a browser session, so "
+    "nothing holding one of your keys can turn it on.",
+)
+def set_my_writes(request: Request, body: SetWrites) -> MyWritesReply:
+    refuse_key_born(request)
+    user_id = actor_from(request).user.id
+    if not sp_writes.set_user(get_store(request), user_id, body.on, user_id):
+        raise Refused.internal("sp writes: the signed-in account has no record")
+    audit(request, KIND_ADMIN, "own SharePoint writes turned on" if body.on else "own SharePoint writes turned off")
+    return MyWritesReply(sp_writes=body.on)
+
+
+class GlobalWritesReply(Reply):
+    on: Annotated[bool, Meta(description="Whether SharePoint writes are on for everyone here.")]
+
+
+@route(
+    "POST /api/admin/sp/writes", summary="Turn SharePoint writes on or off for everyone",
+    tag=TAG, role=ADMIN, access=SESSION_ONLY, feature="sp_write",
+    description="The admins' switch for every account: while it is off, no one may write, whatever their own "
+    "switch says. Off by default. sharepoint.write_enabled in config.yaml stays the ceiling: while that is off, "
+    "this answers 404.",
+)
+def set_global_writes(request: Request, body: SetWrites) -> GlobalWritesReply:
+    refuse_key_born(request)
+    sp_writes.set_global(get_store(request), body.on, actor_from(request).user.id)
+    audit(request, KIND_ADMIN, "SharePoint writes turned on for everyone" if body.on else
+          "SharePoint writes turned off for everyone")
+    return GlobalWritesReply(on=body.on)
+
+
+class UserWritesOffReply(Reply):
+    ok: bool
+
+
+@route(
+    "POST /api/admin/users/{user_id}/sp-writes-off", summary="Switch off someone's SharePoint writes",
+    tag="Admin", role=ADMIN, errors=(404,), feature="sp_write",
+    description="Make an account read-only for SharePoint. Only its owner turns it back on, from their own "
+    "Account screen. Only the owner does this to another admin.",
+)
+def user_writes_off(request: Request, body: UserIDPath) -> UserWritesOffReply:
+    store, self_id = get_store(request), actor_from(request).user.id
+    if users.get_user(store, body.user_id) is None:
+        raise Refused(404, "no such user")
+    with act_on_refusals("switch off the SharePoint writes of"):
+        users.may_act_on(store, self_id, body.user_id)
+    if not sp_writes.set_user(store, body.user_id, False, self_id):
+        raise Refused(404, "no such user")
+    audit(request, KIND_ADMIN, "user's SharePoint writes turned off", {"user_id": body.user_id})
+    return UserWritesOffReply(ok=True)
