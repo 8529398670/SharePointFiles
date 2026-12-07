@@ -116,6 +116,36 @@ const SpRemotes = {
     } );
   },
 
+  // Everyone sees whether a remote takes writes; an admin gets a switch. It
+  // only matters while sharepoint.write_enabled is on, and only a browser
+  // session may flip it, so it is not offered through Undo's API-key twin.
+  writableCell( remote ) {
+    const text = I18n.get( remote.writable ? "sharepoint.writable_yes" : "sharepoint.writable_no" );
+    if ( !this.admin ) return Dom.el( "td" , { text: text } );
+    const id = "sp-remote-writable-" + remote.name.replace( /[^A-Za-z0-9_-]/g , "_" );
+    const label = I18n.get( "sharepoint.writable_label" ).replace( "{name}" , () => remote.name );
+    const toggle = Dom.el( "input" , { class: "form-check-input" , attrs: { id: id , type: "checkbox" , role: "switch" , "aria-label": label , title: label } } );
+    toggle.checked = remote.writable;
+    toggle.addEventListener( "change" , async () => {
+      const wanted = toggle.checked;
+      toggle.disabled = true;
+      try {
+        await Api.post( this.path( remote.name , "writable" ) , { writable: wanted } );
+        const key = wanted ? "sharepoint.remote_made_writable" : "sharepoint.remote_made_read_only";
+        Dom.toast( I18n.get( key ).replace( "{name}" , () => remote.name ) , "ok" );
+        await this.refresh();
+      } catch ( error ) {
+        toggle.checked = !wanted;
+        App.showError( error.message );
+      } finally {
+        toggle.disabled = false;
+      }
+    } );
+    return Dom.el( "td" , { children: [ Dom.el( "div" , { class: "form-check form-switch mb-0" , children: [
+      toggle , Dom.el( "label" , { class: "form-check-label" , attrs: { for: id } , text: text } ),
+    ] } ) ] } );
+  },
+
   linkCell( remote ) {
     const link = this.safeUrl( remote.web_url );
     if ( link === "" ) return Dom.el( "td" );
@@ -136,6 +166,7 @@ const SpRemotes = {
           Dom.el( "td" , { text: remote.account } ),
           Dom.el( "td" , { text: remote.drive_type } ),
           Dom.el( "td" , { class: "text-break" , text: remote.drive_name } ),
+          this.writableCell( remote ),
           this.linkCell( remote ),
         ];
         if ( this.admin ) cells.push( Dom.el( "td" , { children: [ Dom.rowActions( remote.name , [ this.deleteButton( remote ) ] ) ] } ) );

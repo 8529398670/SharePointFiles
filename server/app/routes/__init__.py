@@ -65,6 +65,7 @@ from app.routes import (
     sp_admin,
     sp_docx,
     sp_render,
+    sp_write,
     sp_xlsx,
     shortcuts,
     team,
@@ -74,6 +75,7 @@ from app.routes import (
 )
 from app.routes.api_keys import RequireAPIKeys
 from app.routes.files import RequireFiles
+from app.routes.sp_write import RequireSpWrite
 from app.routes.helpers import get_config
 from app.routes.helpers import not_found
 
@@ -181,6 +183,7 @@ MODULES = [
     sp_admin,
     sp_docx,
     sp_render,
+    sp_write,
     sp_xlsx,
     shortcuts,
     team,
@@ -198,6 +201,7 @@ FEATURE_GUARDS: dict[str, type[Guard]] = {
     "passwords": RequirePasswords,
     "two_factor": RequireTwoFactor,
     "files": RequireFiles,
+    "sp_write": RequireSpWrite,
     "webhooks": RequireWebhooks,
     "api_keys": RequireAPIKeys,
     "mcp": RequireMCP,

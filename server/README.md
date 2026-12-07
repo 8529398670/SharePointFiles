@@ -6,8 +6,9 @@ text with only an API key: no install and no Microsoft sign-in on each machine.
 
 It imports the `sharepointfiles` package from this repository's root (`../sharepointfiles`)
 rather than copying it, so the Graph calls, the remotes and the Range-request `.pptx`
-reading live in one place, and the CLI keeps working on its own. Microsoft scopes here are
-read-only: `Files.Read Files.Read.All Sites.Read.All offline_access`.
+reading live in one place, and the CLI keeps working on its own. Every read uses read-only
+Microsoft scopes: `Files.Read Files.Read.All Sites.Read.All offline_access`. Writing is off
+by default; see [Writing files](#writing-files).
 
 Built from the `python-webserver` skill (`.skill-origin.yaml`): link-based sign-in, API
 keys, MCP at `/mcp`, encrypted SQLite, Docker.
@@ -79,6 +80,37 @@ Limits worth knowing:
 - Cloudflare cuts a request off at 100 s.
 - Every address gets `server.rate_limit_max` calls a minute (120). Raise it if an agent
   makes many calls.
+
+## Writing files
+
+Off by default. Two things turn it on, and both are needed:
+
+1. `sharepoint.write_enabled: true` in `config/config.yaml`. It applies live, without a restart.
+2. On the Remotes screen, an admin switches **Writes** on for each remote that should take
+   uploads. Only an admin's own browser session can do this: an API key cannot make a
+   remote writable. Adding a remote again under the same name makes it read-only again.
+
+Then users and admins (never viewers) can, over HTTP or MCP:
+
+- `sp_upload` (`POST /api/sp/upload`): put a new file into a folder. A name that is already
+  taken is refused (409), or renamed with `conflict=rename`. This never overwrites.
+- `sp_replace` (`POST /api/sp/replace`): write new content over an existing file. It needs
+  `if_match`, the etag from `sp_get_item`. If the file changed since then, nothing is written
+  (409). SharePoint keeps the old version in the file's version history.
+
+The bytes never go in that call. They are one of the caller's own files on this server, sent
+first with `files_start_upload`, its pieces, then `files_finish_upload` (`/api/files`), with
+the same limits as any upload (`files.max_file_bytes`). Files over 4 MB go to Graph in an
+upload session, 10 MB at a time. A write always goes through the writable remote's own
+account, and each one is in the activity log.
+
+A token with the write scopes (`sharepoint.write_scopes`) is fetched only when writing.
+Accounts imported from the CLI already have write consent. An account first signed in on
+this server while writing was off has read-only consent. Its first write is refused with a
+409 that says so. Sign it in again on the Microsoft accounts screen (with writing on, the
+sign-in asks for write access).
+
+Nothing here edits inside a file, moves, renames or deletes.
 
 ## Docker
 

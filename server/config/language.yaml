@@ -1003,7 +1003,7 @@ sharepoint:
 
   # Remotes
   remotes_heading: "Remotes"
-  remotes_description: "A remote is a name for a drive, so it can be used as a link: a OneDrive, a drive by its id, or a library on a SharePoint site."
+  remotes_description: "A remote is a name for a drive, so it can be used as a link: a OneDrive, a drive by its id, or a library on a SharePoint site. Every remote is read-only until an admin makes it writable, and writes need sharepoint.write_enabled on too."
   add_heading: "Add a remote"
   name_label: "Name"
   name_placeholder: "team-library"
@@ -1029,6 +1029,12 @@ sharepoint:
   table_type: "Type"
   table_drive: "Drive"
   table_link: "Link"
+  table_writable: "Writes"
+  writable_yes: "Writable"
+  writable_no: "Read-only"
+  writable_label: "Let {name} take uploads"
+  remote_made_writable: "{name} now takes uploads while writing is on (sharepoint.write_enabled)."
+  remote_made_read_only: "{name} is read-only."
   delete_button: "Delete"
   undo_added_remote: "remote added"
   undo_deleted_remote: "remote deleted"

@@ -3606,6 +3606,60 @@
       "title": "Render a presentation, document or spreadsheet"
     },
     {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Replace a file's content"
+      },
+      "description": "Write one of your files on this server over an existing SharePoint or OneDrive file, keeping its name, address and sharing. if_match must be the etag of the version being replaced: if the file changed since, nothing is written and the answer is 409. SharePoint keeps the old version in the file's version history. Only in a remote an admin has marked writable, and only while sharepoint.write_enabled is on. Read the etag with sp_get_item right before, and send the bytes first: files_start_upload, its pieces, files_finish_upload. On a 409 for a changed file, read it again before deciding to replace it.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "The Microsoft account to find the destination with. The write itself always goes through the writable remote's own account.",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "drive_id": {
+            "description": "With item_id, instead of a target: from sp_list_items or sp_get_item.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "file_id": {
+            "description": "Required. One of your own finished files on this server, from files_start_upload / files_finish_upload (POST /api/files): its bytes are what is written.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "if_match": {
+            "description": "Required. The etag (or ctag) of the version being replaced, from sp_get_item or sp_list_items. If the file changed since, nothing is written and the answer is 409.",
+            "maxLength": 400,
+            "minLength": 1,
+            "type": "string"
+          },
+          "item_id": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "target": {
+            "description": "The file to replace. What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. Or leave it out and give drive_id and item_id.",
+            "maxLength": 4000,
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id",
+          "if_match"
+        ],
+        "type": "object"
+      },
+      "name": "sp_replace",
+      "route": "POST /api/sp/replace",
+      "title": "Replace a file's content"
+    },
+    {
       "adminOnly": true,
       "annotations": {
         "destructiveHint": false,
@@ -3786,6 +3840,67 @@
       "name": "sp_set_default_account",
       "route": "POST /api/admin/sp/accounts/{name}/default",
       "title": "Make a Microsoft account the default (admin)"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Upload a new file"
+      },
+      "description": "Put one of your files on this server into a SharePoint or OneDrive folder as a new file. Only into a remote an admin has marked writable, and only while sharepoint.write_enabled is on. A name already taken is a 409 unless conflict is rename; this never overwrites. Send the bytes first: files_start_upload, its pieces, files_finish_upload; then pass that id as file_id. The reply is the new item: keep its etag to replace it later with sp_replace.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "account": {
+            "description": "The Microsoft account to find the destination with. The write itself always goes through the writable remote's own account.",
+            "maxLength": 40,
+            "type": "string"
+          },
+          "conflict": {
+            "default": "fail",
+            "description": "When the name is taken: fail (409, the default), or rename (SharePoint picks \"name 1.ext\"). To overwrite a file, use sp_replace with its etag.",
+            "enum": [
+              "fail",
+              "rename"
+            ],
+            "type": "string"
+          },
+          "drive_id": {
+            "description": "With item_id, instead of a target: from sp_list_items or sp_get_item.",
+            "maxLength": 200,
+            "type": "string"
+          },
+          "file_id": {
+            "description": "Required. One of your own finished files on this server, from files_start_upload / files_finish_upload (POST /api/files): its bytes are what is written.",
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          },
+          "folder": {
+            "description": "The folder to put it in. What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. Or leave it out and give drive_id and item_id of the folder.",
+            "maxLength": 4000,
+            "type": "string"
+          },
+          "item_id": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "name": {
+            "description": "The new file's name. Default: the uploaded file's own name.",
+            "maxLength": 255,
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id"
+        ],
+        "type": "object"
+      },
+      "name": "sp_upload",
+      "route": "POST /api/sp/upload",
+      "title": "Upload a new file"
     },
     {
       "adminOnly": false,

@@ -306,6 +306,17 @@ sharepoint:
   # How long a recursive listing is kept, so its pages come from one walk.
   # 0 walks again for every page.
   walk_cache_seconds: 120          # [live]
+  # Writing: uploading new files (POST /api/sp/upload, sp_upload) and
+  # replacing a file's content (POST /api/sp/replace, sp_replace). Off answers
+  # 404 there. Even on, only a remote an admin has marked writable on the
+  # Remotes screen takes writes, and only from users and admins, never viewers.
+  write_enabled: false             # [live]
+  # Asked for only when writing, so every read still uses the read-only
+  # scopes above. An account signed in with read-only consent (on this server
+  # before writing was on) must sign in again before it can write; accounts
+  # imported from the CLI already have write consent. Must include
+  # offline_access.
+  write_scopes: Files.ReadWrite Files.ReadWrite.All Sites.Read.All offline_access   # [live]
 
 # [scripts] Read by docker/run.sh, which applies a change the next time it
 # runs. Edit these on the host: inside the container they are read-only.

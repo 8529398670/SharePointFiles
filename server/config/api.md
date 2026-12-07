@@ -1768,6 +1768,7 @@ Bring back a file you deleted, while it is still in the bin and your storage quo
 | POST | [`/api/admin/sp/remotes`](#post-apiadminspremotes) | Add a remote | browser session or API key, admins |
 | POST | [`/api/admin/sp/remotes/{name}/delete`](#post-apiadminspremotesnamedelete) | Delete a remote | browser session or API key, admins |
 | POST | [`/api/admin/sp/remotes/{name}/restore`](#post-apiadminspremotesnamerestore) | Put a deleted remote back | browser session or API key, admins |
+| POST | [`/api/admin/sp/remotes/{name}/writable`](#post-apiadminspremotesnamewritable) | Make a remote writable or read-only | browser session only, admins |
 | POST | [`/api/admin/sp/signin/finish`](#post-apiadminspsigninfinish) | Finish a Microsoft sign-in | browser session only, admins |
 | POST | [`/api/admin/sp/signin/start`](#post-apiadminspsigninstart) | Start a Microsoft sign-in | browser session only, admins |
 | POST | [`/api/bulk/admin/sp/accounts/delete`](#post-apibulkadminspaccountsdelete) | Delete a Microsoft account, for many at once | browser session or API key, admins |
@@ -1784,6 +1785,8 @@ Bring back a file you deleted, while it is still in the bin and your storage quo
 | GET | [`/api/sp/pptx`](#get-apisppptx) | Read a presentation | browser session or API key, anyone signed in |
 | GET | [`/api/sp/remotes`](#get-apispremotes) | List remotes | browser session or API key, anyone signed in |
 | GET | [`/api/sp/render`](#get-apisprender) | Render a presentation, document or spreadsheet | browser session or API key, anyone signed in |
+| POST | [`/api/sp/replace`](#post-apispreplace) | Replace a file's content | browser session or API key, anyone signed in |
+| POST | [`/api/sp/upload`](#post-apispupload) | Upload a new file | browser session or API key, anyone signed in |
 | GET | [`/api/sp/xlsx`](#get-apispxlsx) | Read an Excel workbook | browser session or API key, anyone signed in |
 
 ### POST /api/admin/sp/accounts/{name}/check
@@ -1928,6 +1931,8 @@ The Microsoft app accounts sign in through: its id, tenant and scopes (sharepoin
 | `redirect_uri` | string | yes |  |  |
 | `scopes` | string | yes |  |  |
 | `tenant` | string | yes |  |  |
+| `write_enabled` | boolean | yes |  | sharepoint.write_enabled: whether writable remotes take uploads. |
+| `write_scopes` | string | yes |  | The scopes asked for when writing, and by a sign-in while writing is on. |
 
 ### POST /api/admin/sp/client-secret
 
@@ -2077,6 +2082,34 @@ Undo deleting a remote, within ten minutes of it.
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `ok` | boolean | yes |  |  |
+
+### POST /api/admin/sp/remotes/{name}/writable
+
+Make a remote writable or read-only
+
+Let users and admins upload into the remote's drive and replace files there (POST /api/sp/upload and /api/sp/replace, while sharepoint.write_enabled is on), or stop them. Only from an admin's own browser session: a key that could do it could widen what every key may write to. Adding the remote again makes it read-only.
+
+|  |  |
+|---|---|
+| Who may call | browser session only, admins |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `name` | path | string | yes | 1 to 60 characters | The remote's name. |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `writable` | boolean | yes |  | true: the remote takes uploads while sharepoint.write_enabled is on. false: read-only again. |
+
+**Reply 200**: Success
+
+[`Remote`](#remote).
 
 ### POST /api/admin/sp/signin/finish
 
@@ -2579,6 +2612,63 @@ A true picture of an Office file: Microsoft converts it to a PDF, and its pages 
 | `size` | integer | yes |  | Bytes of the file. |
 | `truncated` | boolean | no |  | True when the images would have passed 4 MB together: only the first ones are here, and next_pages names the rest. |
 | `unchanged` | boolean | no |  | True when if_none_match was the current ctag; then nothing is converted or sent. |
+
+### POST /api/sp/replace
+
+Replace a file's content
+
+Write one of your files on this server over an existing SharePoint or OneDrive file, keeping its name, address and sharing. if_match must be the etag of the version being replaced: if the file changed since, nothing is written and the answer is 409. SharePoint keeps the old version in the file's version history. Only in a remote an admin has marked writable, and only while sharepoint.write_enabled is on.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`sp_replace`](mcp.md#sp_replace) |
+| Errors | 400, 401, 403, 404, 409, 429, 503 |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `account` | string | no | at most 40 characters | The Microsoft account to find the destination with. The write itself always goes through the writable remote's own account. |
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `drive_id` | string | no | at most 200 characters | With item_id, instead of a target: from sp_list_items or sp_get_item. |
+| `file_id` | string | yes | 1 to 100 characters | Required. One of your own finished files on this server, from files_start_upload / files_finish_upload (POST /api/files): its bytes are what is written. |
+| `if_match` | string | yes | 1 to 400 characters | Required. The etag (or ctag) of the version being replaced, from sp_get_item or sp_list_items. If the file changed since, nothing is written and the answer is 409. |
+| `item_id` | string | no | at most 200 characters |  |
+| `target` | string | no | at most 4000 characters | The file to replace. What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. Or leave it out and give drive_id and item_id. |
+
+**Reply 200**: Success
+
+[`Item`](#item).
+
+### POST /api/sp/upload
+
+Upload a new file
+
+Put one of your files on this server into a SharePoint or OneDrive folder as a new file. Only into a remote an admin has marked writable, and only while sharepoint.write_enabled is on. A name already taken is a 409 unless conflict is rename; this never overwrites.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`sp_upload`](mcp.md#sp_upload) |
+| Errors | 400, 401, 403, 404, 409, 429, 503 |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `account` | string | no | at most 40 characters | The Microsoft account to find the destination with. The write itself always goes through the writable remote's own account. |
+| `conflict` | string | no | one of `fail`, `rename`; default `fail` | When the name is taken: fail (409, the default), or rename (SharePoint picks "name 1.ext"). To overwrite a file, use sp_replace with its etag. |
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `drive_id` | string | no | at most 200 characters | With item_id, instead of a target: from sp_list_items or sp_get_item. |
+| `file_id` | string | yes | 1 to 100 characters | Required. One of your own finished files on this server, from files_start_upload / files_finish_upload (POST /api/files): its bytes are what is written. |
+| `folder` | string | no | at most 4000 characters | The folder to put it in. What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. Or leave it out and give drive_id and item_id of the folder. |
+| `item_id` | string | no | at most 200 characters |  |
+| `name` | string | no | at most 255 characters | The new file's name. Default: the uploaded file's own name. |
+
+**Reply 200**: Success
+
+[`Item`](#item).
 
 ### GET /api/sp/xlsx
 
@@ -5384,6 +5474,7 @@ One of these:
 | `name` | string | yes |  |  |
 | `source` | string | yes |  |  |
 | `web_url` | string | yes |  |  |
+| `writable` | boolean | yes |  | Whether it takes uploads (sp_upload, sp_replace) while sharepoint.write_enabled is on. Only an admin's browser session changes it. |
 
 ### RenderedPage
 

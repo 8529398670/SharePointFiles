@@ -127,6 +127,27 @@ def restore_remote(request: Request, body: RemoteNamePath) -> OkReply:
     return OkReply(ok=True)
 
 
+class SetWritable(RemoteNamePath):
+    writable: Annotated[bool, Meta(description="true: the remote takes uploads while sharepoint.write_enabled is on. false: read-only again.")]
+
+
+@route(
+    "POST /api/admin/sp/remotes/{name}/writable", summary="Make a remote writable or read-only",
+    tag=TAG, role=ADMIN, access=SESSION_ONLY, errors=(404,),
+    description="Let users and admins upload into the remote's drive and replace files there (POST /api/sp/upload "
+    "and /api/sp/replace, while sharepoint.write_enabled is on), or stop them. Only from an admin's own browser "
+    "session: a key that could do it could widen what every key may write to. Adding the remote again makes it "
+    "read-only.",
+)
+def set_writable(request: Request, body: SetWritable) -> RemoteRow:
+    refuse_key_born(request)
+    store = get_store(request)
+    if not sp_remotes.set_writable(store, body.name, body.writable, actor_id(request)):
+        raise Refused(404, "no such remote")
+    audit(request, KIND_ADMIN, "remote made writable" if body.writable else "remote made read-only", {"remote": body.name})
+    return remote_row(sp_remotes.get_remote(store, body.name))
+
+
 # --- accounts ------------------------------------------------------------------
 
 
@@ -207,6 +228,8 @@ class AppStatusReply(Reply):
     scopes: str
     redirect_uri: str
     has_client_secret: Annotated[bool, Meta(description="Whether the client secret is set. It is never shown.")]
+    write_enabled: Annotated[bool, Meta(description="sharepoint.write_enabled: whether writable remotes take uploads.")]
+    write_scopes: Annotated[str, Meta(description="The scopes asked for when writing, and by a sign-in while writing is on.")]
 
 
 @route(
@@ -219,7 +242,8 @@ class AppStatusReply(Reply):
 def app_status(request: Request, body: NoInput) -> AppStatusReply:
     cfg = get_sharepoint(request).settings.get().sharepoint
     return AppStatusReply(client_id=cfg.client_id, tenant=cfg.tenant, scopes=cfg.scopes,
-                          redirect_uri=redirect_uri(cfg.redirect_port), has_client_secret=ms_app.has_secret(get_store(request)))
+                          redirect_uri=redirect_uri(cfg.redirect_port), has_client_secret=ms_app.has_secret(get_store(request)),
+                          write_enabled=cfg.write_enabled, write_scopes=cfg.write_scopes)
 
 
 # --- putting sign-ins on the server (browser session only) ---------------------

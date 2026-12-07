@@ -38,7 +38,9 @@ _lock = threading.Lock()
 
 def start(sp: SharePoint, name: str, actor_id: int | None) -> str:
     """The Microsoft address the admin opens."""
-    app = sp.app()
+    # With writing on, the sign-in asks for the write scopes, so its consent
+    # covers them; every read still asks only for the read-only ones.
+    app = sp.app(write=sp.settings.get().sharepoint.write_enabled)
     state = secrets.token_urlsafe(24)
     now = time.time()
     with _lock:
@@ -63,7 +65,7 @@ def finish(sp: SharePoint, pasted: str) -> tuple[str, str, bool]:
         pending = _pending.pop(got["state"], None)
     if pending is None or pending.expires < time.time():
         raise SPFError("That sign-in is not one started here, or it is more than ten minutes old: start again", "bad_signin")
-    app = sp.app()
+    app = sp.app(write=sp.settings.get().sharepoint.write_enabled)
     reply = exchange_code(app, got["code"], redirect_uri(sp.settings.get().sharepoint.redirect_port))
     if "refresh_token" not in reply:
         raise SPFError(f"Microsoft did not give a sign-in: {reply.get('error_description') or reply.get('error')}", "bad_signin")

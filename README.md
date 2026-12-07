@@ -13,7 +13,9 @@ Walk SharePoint and OneDrive libraries from Python and read `.pptx`, `.docx` and
 
 `server/` is a web server built on this package. It holds the accounts and remotes, so other
 machines, scripts and agents need only an API key (HTTP or MCP), and it can read straight from
-a sharing link. It imports `sharepointfiles` from here and uses read-only scopes. Accounts come
+a sharing link. It imports `sharepointfiles` from here and reads with read-only scopes. It can
+also upload new files and replace a file's content, but only when that is switched on and
+only into remotes an admin marks writable. Accounts come
 from this CLI's `config/config.yaml`, imported on its Microsoft accounts screen or with
 `scripts/run.sh manage sp-import ../config/config.yaml`. See [server/README.md](server/README.md).
 
@@ -198,7 +200,9 @@ understand, so check a file after its first round trip. openpyxl in particular d
 images and pivot tables it cannot rebuild, and a workbook saved by it has no cached formula
 results until Excel recalculates it; never save one opened with `data_only=True`, which replaces
 formulas with values. `open_xlsx` keeps macros in `.xlsm` files. For other file types use
-`resolve`, `download` and `upload` directly.
+`resolve`, `download` and `upload` directly. Content over 4 MB is sent in an upload session.
+`sharepointfiles.upload.create` puts a new file into a folder; it never overwrites unless asked
+to with `conflict="replace"`.
 
 ## Configuration
 

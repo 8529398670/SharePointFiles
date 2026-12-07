@@ -229,6 +229,8 @@ class SharePointSection:
     graph_max_wait_seconds: int
     walk_max_items: int
     walk_cache_seconds: int
+    write_enabled: bool
+    write_scopes: str
 
 
 @dataclass
@@ -311,6 +313,8 @@ class SharePointConfig:
     graph_max_wait_seconds: int = 30
     walk_max_items: int = 20000
     walk_cache_seconds: int = 120
+    write_enabled: bool = False
+    write_scopes: str = "Files.ReadWrite Files.ReadWrite.All Sites.Read.All offline_access"
 
 
 @dataclass(frozen=True)
@@ -903,6 +907,7 @@ def validate(file: File) -> list[str]:
     check(1 <= sp.graph_max_wait_seconds <= 300, "sharepoint.graph_max_wait_seconds must be 1-300")
     check(1 <= sp.walk_max_items <= 1000000, "sharepoint.walk_max_items must be 1-1000000")
     check(0 <= sp.walk_cache_seconds <= 3600, "sharepoint.walk_cache_seconds must be 0-3600")
+    check("offline_access" in sp.write_scopes.split(), "sharepoint.write_scopes must include offline_access, or no refresh token is issued")
     check(
         not file.files.enabled or server.body_limit_bytes >= FILE_CHUNK_BYTES,
         f"server.body_limit_bytes must be at least {FILE_CHUNK_BYTES} while files.enabled is on: that is the size of one piece of an upload",
@@ -1189,6 +1194,8 @@ def build_config(file: File, path: Path, paths: "Paths", secret_key: str) -> Con
             graph_max_wait_seconds=file.sharepoint.graph_max_wait_seconds,
             walk_max_items=file.sharepoint.walk_max_items,
             walk_cache_seconds=file.sharepoint.walk_cache_seconds,
+            write_enabled=file.sharepoint.write_enabled,
+            write_scopes=" ".join(file.sharepoint.write_scopes.split()),
         ),
         backups=BackupsConfig(
             enabled=file.backups.enabled,

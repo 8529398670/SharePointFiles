@@ -18,7 +18,8 @@ from app.routes.helpers import Refused, restore_refusal
 from app.sp.service import SharePoint
 
 NOT_FOUND = {"no_account", "no_remote", "not_found"}
-CONFLICT = {"refresh_failed", "no_client_secret", "wrong_user", "account_in_use", "busy"}
+CONFLICT = {"refresh_failed", "no_client_secret", "wrong_user", "account_in_use", "busy",
+            "file_changed", "file_locked", "name_exists", "no_write_access"}
 THROTTLED = {"throttled"}
 
 

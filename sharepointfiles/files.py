@@ -23,7 +23,9 @@ from urllib.parse import quote, unquote, urlsplit
 
 from .auth import get_token
 from .config import Config
-from .graph import GRAPH, Graph
+from . import upload as upload_mod
+from .errors import SPFError
+from .graph import Graph
 
 
 class FileChangedError(RuntimeError):
@@ -130,20 +132,18 @@ def download(ref):
 
 
 def upload(ref, data, force=False):
-    """Replace the file's content. Raises FileChangedError if it changed since it was read."""
-    headers = {"Content-Type": "application/octet-stream"}
-    if ref.etag and not force:
-        headers["If-Match"] = ref.etag
-    r = ref.graph.s.put(f"{GRAPH}/drives/{ref.drive_id}/items/{ref.item_id}/content",
-                        data=data, headers=headers, timeout=300)
-    if r.status_code == 412:
-        raise FileChangedError(f"{ref.name} changed on SharePoint since it was opened; "
-                               f"reopen it, or save with force=True to overwrite")
-    if r.status_code == 423:
-        raise FileLockedError(f"{ref.name} is locked on SharePoint (open for editing elsewhere?): "
-                              f"{r.text[:300]}")
-    r.raise_for_status()
-    item = r.json()
+    """Replace the file's content. Raises FileChangedError if it changed since it was read.
+    Content over 4 MB goes through an upload session (sharepointfiles.upload)."""
+    try:
+        item = upload_mod.replace(ref.graph, ref.drive_id, ref.item_id, [data], len(data),
+                                  if_match=None if force else ref.etag, what=ref.name)
+    except SPFError as refusal:
+        if refusal.reason == "file_changed":
+            raise FileChangedError(f"{ref.name} changed on SharePoint since it was opened; "
+                                   f"reopen it, or save with force=True to overwrite") from None
+        if refusal.reason == "file_locked":
+            raise FileLockedError(f"{ref.name} is locked on SharePoint (open for editing elsewhere?)") from None
+        raise
     ref.etag, ref.size = item.get("eTag"), int(item.get("size", 0))
     return ref
 

@@ -90,11 +90,13 @@ Every tool POST /mcp offers. Written by scripts/api_docs.sh from the registered 
 | [`sp_read_pptx`](#sp_read_pptx) | [`GET /api/sp/pptx`](api.md#get-apisppptx) | any key | Read a presentation |
 | [`sp_read_xlsx`](#sp_read_xlsx) | [`GET /api/sp/xlsx`](api.md#get-apispxlsx) | any key | Read an Excel workbook |
 | [`sp_render`](#sp_render) | [`GET /api/sp/render`](api.md#get-apisprender) | any key | Render a presentation, document or spreadsheet |
+| [`sp_replace`](#sp_replace) | [`POST /api/sp/replace`](api.md#post-apispreplace) | any key | Replace a file's content |
 | [`sp_restore_account`](#sp_restore_account) | [`POST /api/admin/sp/accounts/{name}/restore`](api.md#post-apiadminspaccountsnamerestore) | admin keys | Put a deleted Microsoft account back (admin) |
 | [`sp_restore_account_bulk`](#sp_restore_account_bulk) | [`POST /api/bulk/admin/sp/accounts/restore`](api.md#post-apibulkadminspaccountsrestore) | admin keys | Put a deleted Microsoft account back, for many at once (admin) |
 | [`sp_restore_remote`](#sp_restore_remote) | [`POST /api/admin/sp/remotes/{name}/restore`](api.md#post-apiadminspremotesnamerestore) | admin keys | Put a deleted remote back (admin) |
 | [`sp_restore_remote_bulk`](#sp_restore_remote_bulk) | [`POST /api/bulk/admin/sp/remotes/restore`](api.md#post-apibulkadminspremotesrestore) | admin keys | Put a deleted remote back, for many at once (admin) |
 | [`sp_set_default_account`](#sp_set_default_account) | [`POST /api/admin/sp/accounts/{name}/default`](api.md#post-apiadminspaccountsnamedefault) | admin keys | Make a Microsoft account the default (admin) |
+| [`sp_upload`](#sp_upload) | [`POST /api/sp/upload`](api.md#post-apispupload) | any key | Upload a new file |
 | [`whoami`](#whoami) | [`GET /api/me`](api.md#get-apime) | any key | Who am I |
 
 ## admin_cancel_login_link
@@ -1556,6 +1558,27 @@ A true picture of an Office file: Microsoft converts it to a PDF, and its pages 
 | `target` | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
 | `width` | integer | no | 200 to 3840; default `1280` | With format=png: the width of each image in pixels, 200 to 3840. Default 1280. |
 
+## sp_replace
+
+Write one of your files on this server over an existing SharePoint or OneDrive file, keeping its name, address and sharing. if_match must be the etag of the version being replaced: if the file changed since, nothing is written and the answer is 409. SharePoint keeps the old version in the file's version history. Only in a remote an admin has marked writable, and only while sharepoint.write_enabled is on. Read the etag with sp_get_item right before, and send the bytes first: files_start_upload, its pieces, files_finish_upload. On a 409 for a changed file, read it again before deciding to replace it.
+
+|  |  |
+|---|---|
+| Route | [`POST /api/sp/replace`](api.md#post-apispreplace) |
+| Read only | no |
+| Destructive | yes |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `account` | string | no | at most 40 characters | The Microsoft account to find the destination with. The write itself always goes through the writable remote's own account. |
+| `drive_id` | string | no | at most 200 characters | With item_id, instead of a target: from sp_list_items or sp_get_item. |
+| `file_id` | string | yes | 1 to 100 characters | Required. One of your own finished files on this server, from files_start_upload / files_finish_upload (POST /api/files): its bytes are what is written. |
+| `if_match` | string | yes | 1 to 400 characters | Required. The etag (or ctag) of the version being replaced, from sp_get_item or sp_list_items. If the file changed since, nothing is written and the answer is 409. |
+| `item_id` | string | no | at most 200 characters |  |
+| `target` | string | no | at most 4000 characters | The file to replace. What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. Or leave it out and give drive_id and item_id. |
+
 ## sp_restore_account
 
 Undo deleting a Microsoft account, within ten minutes of it.
@@ -1639,6 +1662,28 @@ The account used when a call names none and nothing else decides: me, a site's l
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `name` | string | yes | 1 to 40 characters | The Microsoft account's name. |
+
+## sp_upload
+
+Put one of your files on this server into a SharePoint or OneDrive folder as a new file. Only into a remote an admin has marked writable, and only while sharepoint.write_enabled is on. A name already taken is a 409 unless conflict is rename; this never overwrites. Send the bytes first: files_start_upload, its pieces, files_finish_upload; then pass that id as file_id. The reply is the new item: keep its etag to replace it later with sp_replace.
+
+|  |  |
+|---|---|
+| Route | [`POST /api/sp/upload`](api.md#post-apispupload) |
+| Read only | no |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `account` | string | no | at most 40 characters | The Microsoft account to find the destination with. The write itself always goes through the writable remote's own account. |
+| `conflict` | string | no | one of `fail`, `rename`; default `fail` | When the name is taken: fail (409, the default), or rename (SharePoint picks "name 1.ext"). To overwrite a file, use sp_replace with its etag. |
+| `drive_id` | string | no | at most 200 characters | With item_id, instead of a target: from sp_list_items or sp_get_item. |
+| `file_id` | string | yes | 1 to 100 characters | Required. One of your own finished files on this server, from files_start_upload / files_finish_upload (POST /api/files): its bytes are what is written. |
+| `folder` | string | no | at most 4000 characters | The folder to put it in. What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. Or leave it out and give drive_id and item_id of the folder. |
+| `item_id` | string | no | at most 200 characters |  |
+| `name` | string | no | at most 255 characters | The new file's name. Default: the uploaded file's own name. |
 
 ## whoami
 

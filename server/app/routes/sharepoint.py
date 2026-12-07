@@ -91,6 +91,7 @@ class RemoteRow(Reply):
     drive_name: str
     web_url: str
     source: str
+    writable: Annotated[bool, Meta(description="Whether it takes uploads (sp_upload, sp_replace) while sharepoint.write_enabled is on. Only an admin's browser session changes it.")]
 
 
 class ListRemotesReply(Paged):
@@ -99,7 +100,7 @@ class ListRemotesReply(Paged):
 
 def remote_row(r: sp_remotes.Remote) -> RemoteRow:
     return RemoteRow(name=r.name, account=r.account, drive_type=r.drive_type, drive_id=r.drive_id,
-                     drive_name=r.drive_name, web_url=r.web_url, source=r.source)
+                     drive_name=r.drive_name, web_url=r.web_url, source=r.source, writable=r.writable)
 
 
 @route(

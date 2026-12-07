@@ -1,6 +1,11 @@
 """Remotes: a name for one drive (a SharePoint library or a OneDrive) and the
 Microsoft account that reads it. The CLI's config.yaml `remotes:` section,
 kept here instead, with the same fields.
+
+A remote is read-only until an admin marks it writable (set_writable), and
+only a writable remote's drive takes uploads (sharepoint.write_enabled). Adding
+a remote again under the same name, by hand or by an import, makes it
+read-only again: a write permission never follows a name to another drive.
 """
 from __future__ import annotations
 
@@ -29,6 +34,7 @@ class Remote:
     web_url: str
     source: str
     created_at: str | None
+    writable: bool = False
 
     @classmethod
     def of(cls, record: dict[str, Any]) -> Remote:
@@ -36,6 +42,7 @@ class Remote:
             name=record["name"], account=record.get("account", ""), drive_type=record.get("drive_type", ""),
             drive_id=record["drive_id"], drive_name=record.get("drive_name", ""), web_url=record.get("web_url", ""),
             source=record.get("source", ""), created_at=record.get("created_at"),
+            writable=bool(record.get("writable", False)),
         )
 
 
@@ -72,9 +79,32 @@ def save_remote(store: Store, name: str, account: str, drive: dict[str, Any], so
         tx.put(BUCKET_SP_REMOTES, name, {
             "name": name, "account": account, "drive_type": drive.get("driveType", ""), "drive_id": drive["id"],
             "drive_name": drive.get("name", ""), "web_url": drive.get("webUrl", ""), "source": source,
-            "created_at": to_iso(utc_now()), "added_by": actor_id, "deleted_at": None,
+            "created_at": to_iso(utc_now()), "added_by": actor_id, "deleted_at": None, "writable": False,
         })
     return not _live(old)
+
+
+def set_writable(store: Store, name: str, writable: bool, actor_id: int | None) -> bool:
+    """Mark a live remote writable or read-only. False when there is none."""
+    def mutate(record: dict[str, Any]) -> None:
+        if record.get("deleted_at") is not None:
+            raise RemoteError("gone")
+        record["writable"] = writable
+        record["writable_by"] = actor_id
+        record["writable_at"] = to_iso(utc_now())
+
+    try:
+        return store.update_value(BUCKET_SP_REMOTES, name, mutate) is not None
+    except RemoteError:
+        return False
+
+
+def writable_for(store: Store, drive_id: str) -> Remote | None:
+    """The writable remote whose drive this is, if any: what lets a write in."""
+    for remote in list_remotes(store):
+        if remote.writable and remote.drive_id == drive_id:
+            return remote
+    return None
 
 
 def delete_remote(store: Store, name: str, actor_id: int | None) -> bool:
