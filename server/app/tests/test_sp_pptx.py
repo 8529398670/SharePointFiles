@@ -1,5 +1,5 @@
 """The SharePoint file routes an agent copies a deck with: sp_read_pptx (text
-and layout), sp_download_url, sp_pptx_media, change detection by ctag, and this
+and layout), sp_download_url, sp_media, change detection by ctag, and this
 server's own links as targets. Graph and the range reads of the pre-
 authenticated download address are faked; the .pptx is app/tests/pptx_fixture.py."""
 from __future__ import annotations
@@ -309,7 +309,7 @@ class SharePointPptxTest(RoutesTestCase):
     # --- media ------------------------------------------------------------------
 
     def test_media_parts(self) -> None:
-        status, body = self.get("/api/sp/pptx/media", **self.ids(parts="ppt/media/image1.png, ppt/fonts/font1.fntdata"))
+        status, body = self.get("/api/sp/media", **self.ids(parts="ppt/media/image1.png, ppt/fonts/font1.fntdata"))
         self.assertEqual(status, 200, body)
         image, font = body["parts"]
         z = zipfile.ZipFile(io.BytesIO(DECK))
@@ -319,7 +319,7 @@ class SharePointPptxTest(RoutesTestCase):
         self.assertEqual(body["total_bytes"], image["size"] + font["size"])
 
     def test_media_fonts_ttf(self) -> None:
-        status, body = self.get("/api/sp/pptx/media", **self.ids(parts="ppt/media/image1.png,ppt/fonts/font1.fntdata", fonts="ttf"))
+        status, body = self.get("/api/sp/media", **self.ids(parts="ppt/media/image1.png,ppt/fonts/font1.fntdata", fonts="ttf"))
         self.assertEqual(status, 200, body)
         image, font = body["parts"]
         self.assertEqual(image["content_type"], "image/png")
@@ -327,19 +327,19 @@ class SharePointPptxTest(RoutesTestCase):
         # The fixture's font is not a font: it comes back as stored, saying why.
         self.assertEqual(base64.b64decode(font["data_base64"]), pptx_fixture.FONT)
         self.assertIn("decode_error", font)
-        status, body = self.get("/api/sp/pptx/media", **self.ids(parts="ppt/fonts/font1.fntdata", fonts="woff"))
+        status, body = self.get("/api/sp/media", **self.ids(parts="ppt/fonts/font1.fntdata", fonts="woff"))
         self.assertEqual(status, 400, body)
 
     def test_media_refusals(self) -> None:
-        status, body = self.get("/api/sp/pptx/media", **self.ids(parts="ppt/media/nope.png"))
+        status, body = self.get("/api/sp/media", **self.ids(parts="ppt/media/nope.png"))
         self.assertEqual(status, 400)
         self.assertIn("ppt/media/nope.png", body["error"])
         with mock.patch.object(sharepoint, "MEDIA_MAX_BYTES", 1000):
-            status, body = self.get("/api/sp/pptx/media", **self.ids(parts="ppt/media/image1.png"))
+            status, body = self.get("/api/sp/media", **self.ids(parts="ppt/media/image1.png"))
         self.assertEqual(status, 400)
         self.assertIn("1000-byte limit", body["error"])
         self.assert_no_media_fetched()  # refused from the zip's directory alone
-        status, body = self.get("/api/sp/pptx/media", **self.ids())
+        status, body = self.get("/api/sp/media", **self.ids())
         self.assertEqual(status, 400)
 
     # --- targets ----------------------------------------------------------------
@@ -376,7 +376,7 @@ class SharePointPptxTest(RoutesTestCase):
         self.assertEqual(tool("sp_download_url", **self.ids())["download_url"], DOWNLOAD)
         self.assertEqual(tool("sp_read_pptx", **self.ids(detail="layout"))["slides"][2]["shapes"][0]["image_part"],
                          "ppt/media/image1.png")
-        self.assertEqual(tool("sp_pptx_media", **self.ids(parts="ppt/fonts/font1.fntdata"))["parts"][0]["size"],
+        self.assertEqual(tool("sp_media", **self.ids(parts="ppt/fonts/font1.fntdata"))["parts"][0]["size"],
                          len(pptx_fixture.FONT))
 
 

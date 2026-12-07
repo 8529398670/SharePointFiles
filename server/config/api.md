@@ -1775,12 +1775,13 @@ Bring back a file you deleted, while it is still in the bin and your storage quo
 | POST | [`/api/bulk/admin/sp/remotes/delete`](#post-apibulkadminspremotesdelete) | Delete a remote, for many at once | browser session or API key, admins |
 | POST | [`/api/bulk/admin/sp/remotes/restore`](#post-apibulkadminspremotesrestore) | Put a deleted remote back, for many at once | browser session or API key, admins |
 | GET | [`/api/sp/accounts`](#get-apispaccounts) | List Microsoft accounts | browser session or API key, anyone signed in |
+| GET | [`/api/sp/docx`](#get-apispdocx) | Read a Word document | browser session or API key, anyone signed in |
 | GET | [`/api/sp/download`](#get-apispdownload) | Get a file's download address | browser session or API key, anyone signed in |
 | GET | [`/api/sp/item`](#get-apispitem) | Look up a file or folder | browser session or API key, anyone signed in |
 | GET | [`/api/sp/items`](#get-apispitems) | List files | browser session or API key, anyone signed in |
 | GET | [`/api/sp/libraries`](#get-apisplibraries) | List a site's libraries | browser session or API key, anyone signed in |
+| GET | [`/api/sp/media`](#get-apispmedia) | Read pictures and fonts from a presentation or document | browser session or API key, anyone signed in |
 | GET | [`/api/sp/pptx`](#get-apisppptx) | Read a presentation | browser session or API key, anyone signed in |
-| GET | [`/api/sp/pptx/media`](#get-apisppptxmedia) | Read pictures and fonts from a presentation | browser session or API key, anyone signed in |
 | GET | [`/api/sp/remotes`](#get-apispremotes) | List remotes | browser session or API key, anyone signed in |
 | GET | [`/api/sp/render`](#get-apisprender) | Render a presentation, document or spreadsheet | browser session or API key, anyone signed in |
 
@@ -2255,6 +2256,56 @@ The Microsoft accounts this server reads SharePoint and OneDrive through, a page
 | `next` | integer or null | yes |  | Offset of the next page, or null on the last one. |
 | `total` | integer | yes |  |  |
 
+### GET /api/sp/docx
+
+Read a Word document
+
+The text of a .docx in reading order, as blocks: paragraphs (with their style, heading level, list label as Word numbers it, pictures, comment and note references) and tables (every cell, with spans and merges), text boxes after the paragraph they sit in; plus comments with their authors, footnotes, endnotes, headers and footers, document properties and embedded fonts. detail=markdown gives the same as one Markdown string. detail=outline gives only the headings, each with the range of blocks it heads, its word count and a hash. Tracked changes read as accepted; field codes are left out and their results kept. Read in place with HTTP range requests: only the XML parts are fetched, never pictures or the whole file. A .doc (Word 97-2003) cannot be read here: sp_render draws it.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`sp_read_docx`](mcp.md#sp_read_docx) |
+| Errors | 400, 401, 404, 409, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `target` | query | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
+| `drive_id` | query | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
+| `item_id` | query | string | no | at most 200 characters |  |
+| `account` | query | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
+| `detail` | query | string | no | one of `text`, `markdown`, `outline`; default `text` | text (the default): the blocks, with comments, footnotes, endnotes, headers and footers. markdown: the same document as one Markdown string (headings, lists, tables, bold, italic, links, pictures as their parts, footnotes). outline: only the headings, each with the blocks it heads, its word count and a hash: small, and the way to see what changed. |
+| `blocks` | query | string | no | at most 2000 characters | With text or markdown, only these blocks, by number from 1, comma-separated, ranges allowed: 1,3,10-20 or 40- (to the end). Take the ranges from an outline's sections. Default: every block. |
+| `if_none_match` | query | string | no | at most 400 characters | A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `account` | string | yes |  |  |
+| `block_count` | integer | no |  | Blocks in the whole document. |
+| `blocks` | array of [`DocxBlock`](#docxblock) | no |  |  |
+| `comments` | array of [`DocxNote`](#docxnote) | no |  |  |
+| `ctag` | string | yes |  | Changes whenever the content changes: pass it back as if_none_match. |
+| `drive_id` | string | yes |  |  |
+| `embedded_fonts` | array of [`DocxEmbeddedFont`](#docxembeddedfont) | no |  |  |
+| `endnotes` | array of [`DocxNote`](#docxnote) | no |  |  |
+| `etag` | string | yes |  |  |
+| `footnotes` | array of [`DocxNote`](#docxnote) | no |  |  |
+| `hash` | string | no |  | 16 hex characters that change when any block does. |
+| `headers` | array of [`DocxHeader`](#docxheader) | no |  | Headers and footers, each once. |
+| `item_id` | string | yes |  |  |
+| `markdown` | string | no |  |  |
+| `modified` | string (date-time) or null | yes |  |  |
+| `name` | string | yes |  |  |
+| `properties` | [`DocxProperties`](#docxproperties) | no |  |  |
+| `sections` | array of [`DocxSection`](#docxsection) | no |  |  |
+| `size` | integer | yes |  | Bytes. |
+| `unchanged` | boolean | no |  | True when if_none_match was the current ctag; then nothing is read or sent. |
+| `web_url` | string | yes |  |  |
+
 ### GET /api/sp/download
 
 Get a file's download address
@@ -2377,6 +2428,39 @@ The document libraries of one SharePoint site.
 |---|---|---|---|---|
 | `libraries` | array of [`Library`](#library) | yes |  |  |
 
+### GET /api/sp/media
+
+Read pictures and fonts from a presentation or document
+
+The bytes of some parts of a .pptx or .docx (pictures, embedded fonts; any zip entry of an Office file), base64 in the reply, read in place with HTTP range requests: only those zip entries are fetched. At most 4 MB together per call; more is refused, saying each part's size. With fonts=ttf, embedded fonts come back as plain TrueType.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`sp_media`](mcp.md#sp_media) |
+| Errors | 400, 401, 404, 409, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `target` | query | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
+| `drive_id` | query | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
+| `item_id` | query | string | no | at most 200 characters |  |
+| `account` | query | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
+| `parts` | query | string | no | at most 4000 characters | Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout or sp_read_docx names them: ppt/media/image3.png,ppt/fonts/font1.fntdata or word/media/image1.png. At most 50, and 4 MB together. |
+| `fonts` | query | string | no | one of `raw`, `ttf`; default `raw` | raw (the default): font parts as stored, usually compressed Embedded OpenType that browsers cannot load. ttf: each font part unpacked to a plain TrueType font (font/ttf) a browser's @font-face or any OS can use. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `ctag` | string | yes |  |  |
+| `etag` | string | yes |  |  |
+| `name` | string | yes |  |  |
+| `parts` | array of [`MediaPart`](#mediapart) | yes |  |  |
+| `total_bytes` | integer | yes |  |  |
+
 ### GET /api/sp/pptx
 
 Read a presentation
@@ -2420,39 +2504,6 @@ The text on every slide of a .pptx, or with detail=layout everything needed to r
 | `theme_hash` | string | no |  | With detail=layout or index, 16 hex characters that change when the deck's look does: presentation.xml, its masters, themes and embedded fonts. |
 | `unchanged` | boolean | no |  | True when if_none_match was the current ctag; then no slides are read or sent. |
 | `web_url` | string | yes |  |  |
-
-### GET /api/sp/pptx/media
-
-Read pictures and fonts from a presentation
-
-The bytes of some parts of a .pptx (pictures, embedded fonts), base64 in the reply, read in place with HTTP range requests: only those zip entries are fetched. At most 4 MB together per call; more is refused, saying each part's size. With fonts=ttf, embedded fonts come back as plain TrueType.
-
-|  |  |
-|---|---|
-| Who may call | browser session or API key, anyone signed in |
-| MCP tool | [`sp_pptx_media`](mcp.md#sp_pptx_media) |
-| Errors | 400, 401, 404, 409, 429, 503 |
-
-**Parameters**
-
-| Name | In | Type | Required | Limits | Description |
-|---|---|---|---|---|---|
-| `target` | query | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
-| `drive_id` | query | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
-| `item_id` | query | string | no | at most 200 characters |  |
-| `account` | query | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
-| `parts` | query | string | no | at most 4000 characters | Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout names them: ppt/media/image3.png,ppt/fonts/font1.fntdata. At most 50, and 4 MB together. |
-| `fonts` | query | string | no | one of `raw`, `ttf`; default `raw` | raw (the default): font parts as stored, usually compressed Embedded OpenType that browsers cannot load. ttf: each font part unpacked to a plain TrueType font (font/ttf) a browser's @font-face or any OS can use. |
-
-**Reply 200**: Success
-
-| Field | Type | Required | Limits | Description |
-|---|---|---|---|---|
-| `ctag` | string | yes |  |  |
-| `etag` | string | yes |  |  |
-| `name` | string | yes |  |  |
-| `parts` | array of [`PptxMediaPart`](#pptxmediapart) | yes |  |  |
-| `total_bytes` | integer | yes |  |  |
 
 ### GET /api/sp/remotes
 
@@ -4661,6 +4712,104 @@ The shapes the routes above refer to by name.
 | `request_id` | string | no |  | On a 5xx: the reference that finds this failure in the log. |
 | `status` | integer | no |  | When it failed: the status the route would have answered. |
 
+### DocxBlock
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `align` | string | no |  | center or right, when not left or justified. |
+| `comments` | array of integer | no |  | Ids of the comments on it, from comments. |
+| `heading_level` | integer | no |  | 0 for a Title, 1 to 9 for a heading (its outline level). |
+| `images` | array of [`DocxImage`](#docximage) | no |  |  |
+| `list_id` | integer | no |  | Which list it belongs to: items with the same list_id count together. |
+| `list_kind` | string | no |  | In a list: bullet or number. |
+| `list_label` | string | no |  | A numbered item's label as Word draws it, such as 2. or b) or 1.3; empty for a bullet. |
+| `list_level` | integer | no |  | In a list: its indent level, from 0. |
+| `notes` | array of [`DocxNoteRef`](#docxnoteref) | no |  | The footnotes and endnotes it refers to. |
+| `number` | integer | yes |  | Its place in the document, from 1: use it in blocks=. |
+| `rows` | array of array of [`DocxCell`](#docxcell) | no |  | A table's rows of cells. |
+| `style` | string | no |  | Its style's name, such as Heading 2 or Quote; left out for Normal. |
+| `text` | string | no |  | A paragraph's text: tabs as \t, line breaks as \n. |
+| `text_box` | boolean | no |  | True for text inside a text box or shape; it follows the paragraph it is anchored to. |
+| `type` | string | yes |  | paragraph or table. |
+
+### DocxCell
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `col_span` | integer | no |  | Columns it spans, when more than one. |
+| `comments` | array of integer | no |  |  |
+| `images` | array of [`DocxImage`](#docximage) | no |  |  |
+| `merged_above` | boolean | no |  | True when it continues the cell above (a vertical merge): its text is empty. |
+| `text` | string | yes |  | The cell's paragraphs joined by newlines; list items keep their label. |
+
+### DocxEmbeddedFont
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `name` | string | yes |  |  |
+| `parts` | map of string | yes |  | regular, bold, italic, bold_italic: each one's part (word/fonts/font1.odttf), for sp_media with fonts=ttf. |
+
+### DocxHeader
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `kind` | string | yes |  | default, first (the first page's) or even (even pages'). |
+| `part` | string | yes |  |  |
+| `text` | string | yes |  |  |
+| `type` | string | yes |  | header or footer. |
+
+### DocxImage
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `alt` | string | no |  | Its alternative text. |
+| `chart` | string | no |  | A chart's part, such as word/charts/chart1.xml; sp_render shows it drawn. |
+| `height_px` | integer | no |  |  |
+| `part` | string | no |  | The picture's part in the zip, such as word/media/image1.png: fetch it with sp_media. |
+| `url` | string | no |  | A linked picture's outside address, when it is not stored in the file. |
+| `width_px` | integer | no |  | Its size on the page, in pixels at 96 per inch. |
+
+### DocxNote
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `author` | string | no |  | A comment's author. |
+| `date` | string | no |  | When a comment was made. |
+| `id` | integer | yes |  |  |
+| `initials` | string | no |  |  |
+| `text` | string | yes |  |  |
+
+### DocxNoteRef
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `id` | integer | yes |  | Its id in footnotes or endnotes. |
+| `kind` | string | yes |  | footnote or endnote. |
+
+### DocxProperties
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `author` | string | no |  |  |
+| `created` | string | no |  |  |
+| `last_modified_by` | string | no |  |  |
+| `modified` | string | no |  |  |
+| `pages` | integer | no |  | As Word last counted them when saving. |
+| `subject` | string | no |  |  |
+| `title` | string | no |  |  |
+| `words` | integer | no |  |  |
+
+### DocxSection
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `blocks` | string | yes |  | The range of blocks it covers, such as 12-30: pass it as blocks=. |
+| `hash` | string | yes |  | 16 hex characters that change when any of its blocks does. Keep it and compare next time to know which sections to read again. |
+| `level` | integer | no |  | 0 for a Title, 1 to 9 for a heading. |
+| `number` | integer | yes |  | The heading's block number; 0 for the text before the first heading. |
+| `text` | string | yes |  | The heading's text. |
+| `words` | integer | yes |  |  |
+
 ### Error
 
 | Field | Type | Required | Limits | Description |
@@ -4880,6 +5029,17 @@ One of these:
 | `name` | string | yes |  |  |
 | `role` | string | yes | one of `admin`, `user`, `viewer` | The key's own role. The role it acts with is the lower of this and the account's. |
 
+### MediaPart
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `content_type` | string | yes |  |  |
+| `data_base64` | string | yes |  | The part's bytes, base64. |
+| `decode_error` | string | no |  | With fonts=ttf, why this font part could not be unpacked; the part is then sent as stored. |
+| `decoded_from` | string | no |  | With fonts=ttf, what the part was before: eot, eot-mtx (compressed), odttf (obfuscated) or ttf (already plain). |
+| `part` | string | yes |  |  |
+| `size` | integer | yes |  | Bytes. |
+
 ### Member
 
 | Field | Type | Required | Limits | Description |
@@ -4956,7 +5116,7 @@ One of these:
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
-| `parts` | map of string | yes |  | regular, bold, italic, bold_italic: each one's part (ppt/fonts/font1.fntdata), for sp_pptx_media. |
+| `parts` | map of string | yes |  | regular, bold, italic, bold_italic: each one's part (ppt/fonts/font1.fntdata), for sp_media. |
 | `typeface` | string | yes |  |  |
 
 ### PptxFill
@@ -4968,7 +5128,7 @@ One of these:
 | `background` | string or null | no |  | A pattern's background color. |
 | `color` | string or null | no |  | #RRGGBB, scheme colors resolved through the theme; null when it could not be. |
 | `hash` | string | no |  | The picture's crc32 and byte size from the zip's directory, such as 1a2b3c4d-52114: equal hashes are the same picture. |
-| `image_part` | string | no |  | A picture fill's part in the zip: fetch it with sp_pptx_media. |
+| `image_part` | string | no |  | A picture fill's part in the zip: fetch it with sp_media. |
 | `source` | string | no |  | A background's: slide, layout or master, whichever set it. |
 | `stops` | array of [`PptxGradientStop`](#pptxgradientstop) | no |  |  |
 | `theme_style` | integer | no |  | A background from the theme's fill styles: its index. |
@@ -4997,17 +5157,6 @@ One of these:
 | `dash` | string | no |  |  |
 | `type` | string | yes |  | solid or none. |
 | `width_pt` | number | no |  |  |
-
-### PptxMediaPart
-
-| Field | Type | Required | Limits | Description |
-|---|---|---|---|---|
-| `content_type` | string | yes |  |  |
-| `data_base64` | string | yes |  | The part's bytes, base64. |
-| `decode_error` | string | no |  | With fonts=ttf, why this font part could not be unpacked; the part is then sent as stored. |
-| `decoded_from` | string | no |  | With fonts=ttf, what the part was before: eot, eot-mtx (compressed), odttf (obfuscated) or ttf (already plain). |
-| `part` | string | yes |  |  |
-| `size` | integer | yes |  | Bytes. |
 
 ### PptxParagraph
 
@@ -5060,7 +5209,7 @@ One of these:
 | `graphic_type` | string | no |  | What another graphic frame holds, such as diagram (SmartArt). |
 | `hash` | string | no |  | The picture's crc32 and byte size, such as 1a2b3c4d-52114: equal hashes are the same picture. |
 | `id` | integer | yes |  |  |
-| `image_part` | string | no |  | A picture's part in the zip, such as ppt/media/image3.png: fetch it with sp_pptx_media. |
+| `image_part` | string | no |  | A picture's part in the zip, such as ppt/media/image3.png: fetch it with sp_media. |
 | `image_url` | string | no |  | A linked (not embedded) picture's address. |
 | `kind` | string | yes |  | text, picture, table, group, connector, chart or other. |
 | `line` | [`PptxLine`](#pptxline) | no |  |  |

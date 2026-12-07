@@ -1,7 +1,7 @@
 # SharePointFiles
 
-Walk SharePoint and OneDrive libraries from Python and read the text of `.pptx` files
-without downloading them, rclone-style.
+Walk SharePoint and OneDrive libraries from Python and read the text of `.pptx` and
+`.docx` files without downloading them, rclone-style.
 
 - Logs in once per account with a browser; tokens are refreshed and saved on every run.
 - Several accounts (logins) side by side; each remote remembers which account it uses.
@@ -120,6 +120,9 @@ The name `me` is reserved for your own OneDrive.
 | `pptx <drive_id> <item_id>` | Print slide text of one `.pptx` |
 | `pptx --layout <drive_id> <item_id>` | Print a `.pptx`'s layout as JSON: theme, fonts, colors, positions, tables, pictures, shape outlines as SVG paths |
 | `pptx --index <drive_id> <item_id>` | Print each slide's stable id, title and change hash as JSON |
+| `docx <drive_id> <item_id>` | Print a `.docx` as Markdown: headings, lists, tables, links, footnotes |
+| `docx --json <drive_id> <item_id>` | Print a `.docx`'s blocks, comments, notes, headers and footers as JSON |
+| `docx --outline <drive_id> <item_id>` | Print a `.docx`'s headings with block ranges and change hashes as JSON |
 | `download <url \| remote:path> [-o FILE]` | Download a whole file (to its own name in the current folder by default) |
 | `open <url \| remote:path>` | Open a file in desktop PowerPoint/Word/Excel (co-authoring), others in the browser |
 | `open --web <url \| remote:path>` | Open a file in Office for the web (default browser) |
@@ -224,6 +227,8 @@ not kept; keep notes in `config.example.yaml`.
 - **Reading .pptx:** gets the item's `@microsoft.graph.downloadUrl`, wraps it in a seekable
   `HttpRangeFile` (one HTTP Range request per read) behind `io.BufferedReader`, opens it with
   `zipfile`, and parses only `ppt/slides/slideN.xml` for `<a:t>` text.
+- **Reading .docx:** the same range reads, fetching only the XML parts (`word/document.xml`,
+  styles, numbering, comments, notes, headers); tracked changes read as accepted.
 
 ## Code layout
 
@@ -234,6 +239,7 @@ sharepointfiles/
   auth.py     browser login, token refresh, rclone import (per account)
   graph.py    Graph client: drives, library picking, recursive walk
   pptx.py     HttpRangeFile and slide text extraction
+  docx.py     Word text in reading order, Markdown and outline
 config/
   config.example.yaml
 pyproject.toml

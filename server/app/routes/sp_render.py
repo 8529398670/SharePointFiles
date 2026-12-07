@@ -34,7 +34,7 @@ from app.routes.sharepoint import (
 )
 from app.routes.sp_helpers import sp_errors
 
-# Most bytes of PDF or PNG in one reply, as sp_pptx_media's limit.
+# Most bytes of PDF or PNG in one reply, as sp_media's limit.
 RENDER_MAX_BYTES = 4 * 1024 * 1024
 # The converted PDFs kept on disk; the least recently used is dropped past this.
 CACHE_KEEP = 10

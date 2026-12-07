@@ -85,7 +85,8 @@ Every tool POST /mcp offers. Written by scripts/api_docs.sh from the registered 
 | [`sp_list_items`](#sp_list_items) | [`GET /api/sp/items`](api.md#get-apispitems) | any key | List files |
 | [`sp_list_libraries`](#sp_list_libraries) | [`GET /api/sp/libraries`](api.md#get-apisplibraries) | any key | List a site's libraries |
 | [`sp_list_remotes`](#sp_list_remotes) | [`GET /api/sp/remotes`](api.md#get-apispremotes) | any key | List remotes |
-| [`sp_pptx_media`](#sp_pptx_media) | [`GET /api/sp/pptx/media`](api.md#get-apisppptxmedia) | any key | Read pictures and fonts from a presentation |
+| [`sp_media`](#sp_media) | [`GET /api/sp/media`](api.md#get-apispmedia) | any key | Read pictures and fonts from a presentation or document |
+| [`sp_read_docx`](#sp_read_docx) | [`GET /api/sp/docx`](api.md#get-apispdocx) | any key | Read a Word document |
 | [`sp_read_pptx`](#sp_read_pptx) | [`GET /api/sp/pptx`](api.md#get-apisppptx) | any key | Read a presentation |
 | [`sp_render`](#sp_render) | [`GET /api/sp/render`](api.md#get-apisprender) | any key | Render a presentation, document or spreadsheet |
 | [`sp_restore_account`](#sp_restore_account) | [`POST /api/admin/sp/accounts/{name}/restore`](api.md#post-apiadminspaccountsnamerestore) | admin keys | Put a deleted Microsoft account back (admin) |
@@ -1333,7 +1334,7 @@ Runs sp_delete_remote once per item: items holds each call's arguments, shared t
 
 ## sp_download_url
 
-Any file's metadata and a short-lived, pre-authenticated address that returns its whole content to a plain GET with no headers (curl -o file URL). The address works for anyone who holds it until it expires, in about an hour (approximate), so it must not be shared or logged. Folders are refused. To copy a presentation's pictures and embedded fonts, either download the whole file and unzip ppt/media/* and ppt/fonts/*, or ask sp_pptx_media for the parts sp_read_pptx with detail=layout names. Pass a kept ctag as if_none_match to skip the address when nothing changed.
+Any file's metadata and a short-lived, pre-authenticated address that returns its whole content to a plain GET with no headers (curl -o file URL). The address works for anyone who holds it until it expires, in about an hour (approximate), so it must not be shared or logged. Folders are refused. To copy a presentation's pictures and embedded fonts, either download the whole file and unzip ppt/media/* and ppt/fonts/*, or ask sp_media for the parts sp_read_pptx with detail=layout names. Pass a kept ctag as if_none_match to skip the address when nothing changed.
 
 |  |  |
 |---|---|
@@ -1442,13 +1443,13 @@ The named drives (SharePoint libraries and OneDrives), a page at a time. Use a n
 | `limit` | integer | no | 1 to 1000; default `200` | Rows to return. Default 200. |
 | `offset` | integer | no | at least 0 | Rows to skip: the next value of the previous page. |
 
-## sp_pptx_media
+## sp_media
 
-The bytes of some parts of a .pptx (pictures, embedded fonts), base64 in the reply, read in place with HTTP range requests: only those zip entries are fetched. At most 4 MB together per call; more is refused, saying each part's size. With fonts=ttf, embedded fonts come back as plain TrueType. Take the parts from sp_read_pptx with detail=layout (image_part, background image_part, embedded_fonts parts). Pass fonts=ttf for fonts a browser can load. For more than 4 MB, ask in several calls, or use sp_download_url and unzip ppt/media/* yourself.
+The bytes of some parts of a .pptx or .docx (pictures, embedded fonts; any zip entry of an Office file), base64 in the reply, read in place with HTTP range requests: only those zip entries are fetched. At most 4 MB together per call; more is refused, saying each part's size. With fonts=ttf, embedded fonts come back as plain TrueType. Take the parts from sp_read_pptx with detail=layout (image_part, background image_part, embedded_fonts parts) or from sp_read_docx (images' part, embedded_fonts parts). Pass fonts=ttf for fonts a browser can load. For more than 4 MB, ask in several calls, or use sp_download_url and unzip the file yourself.
 
 |  |  |
 |---|---|
-| Route | [`GET /api/sp/pptx/media`](api.md#get-apisppptxmedia) |
+| Route | [`GET /api/sp/media`](api.md#get-apispmedia) |
 | Read only | yes |
 | Destructive | no |
 
@@ -1460,12 +1461,34 @@ The bytes of some parts of a .pptx (pictures, embedded fonts), base64 in the rep
 | `drive_id` | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
 | `fonts` | string | no | one of `raw`, `ttf`; default `raw` | raw (the default): font parts as stored, usually compressed Embedded OpenType that browsers cannot load. ttf: each font part unpacked to a plain TrueType font (font/ttf) a browser's @font-face or any OS can use. |
 | `item_id` | string | no | at most 200 characters |  |
-| `parts` | string | no | at most 4000 characters | Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout names them: ppt/media/image3.png,ppt/fonts/font1.fntdata. At most 50, and 4 MB together. |
+| `parts` | string | no | at most 4000 characters | Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout or sp_read_docx names them: ppt/media/image3.png,ppt/fonts/font1.fntdata or word/media/image1.png. At most 50, and 4 MB together. |
+| `target` | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
+
+## sp_read_docx
+
+The text of a .docx in reading order, as blocks: paragraphs (with their style, heading level, list label as Word numbers it, pictures, comment and note references) and tables (every cell, with spans and merges), text boxes after the paragraph they sit in; plus comments with their authors, footnotes, endnotes, headers and footers, document properties and embedded fonts. detail=markdown gives the same as one Markdown string. detail=outline gives only the headings, each with the range of blocks it heads, its word count and a hash. Tracked changes read as accepted; field codes are left out and their results kept. Read in place with HTTP range requests: only the XML parts are fetched, never pictures or the whole file. A .doc (Word 97-2003) cannot be read here: sp_render draws it. Give target, or drive_id, item_id and account from sp_list_items. For a long document, ask detail=outline first, then read the sections you need with blocks=12-30 (detail=markdown is the most compact to read). Keep each section's hash and the ctag: next time pass the ctag as if_none_match, and if the file changed compare hashes to reread only changed sections. Picture bytes: sp_media with the parts named here. To see the pages as Word lays them out, sp_render.
+
+|  |  |
+|---|---|
+| Route | [`GET /api/sp/docx`](api.md#get-apispdocx) |
+| Read only | yes |
+| Destructive | no |
+
+**Arguments**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `account` | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
+| `blocks` | string | no | at most 2000 characters | With text or markdown, only these blocks, by number from 1, comma-separated, ranges allowed: 1,3,10-20 or 40- (to the end). Take the ranges from an outline's sections. Default: every block. |
+| `detail` | string | no | one of `text`, `markdown`, `outline`; default `text` | text (the default): the blocks, with comments, footnotes, endnotes, headers and footers. markdown: the same document as one Markdown string (headings, lists, tables, bold, italic, links, pictures as their parts, footnotes). outline: only the headings, each with the blocks it heads, its word count and a hash: small, and the way to see what changed. |
+| `drive_id` | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
+| `if_none_match` | string | no | at most 400 characters | A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read. |
+| `item_id` | string | no | at most 200 characters |  |
 | `target` | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
 
 ## sp_read_pptx
 
-The text on every slide of a .pptx, or with detail=layout everything needed to redraw it: slide size, theme fonts and colors, embedded fonts, and per slide its layout, background, notes and shapes in z-order with positions, fills, lines, text runs (fonts, sizes, colors, superscript), tables (every cell kept) and pictures. Read in place with HTTP range requests: only the XML parts are fetched, never media or the whole file. Every slide has a stable id; detail=index lists each slide's id, title and hash cheaply, and slides= limits text or layout to some slides. Give target (a sharing link, any address, or this server's own /api/sp/pptx link works), or drive_id, item_id and account from sp_list_items. Keep ctag and pass it as if_none_match next time to learn in one call whether the deck changed. To follow a deck over time, call detail=index first and compare each slide's hash (and theme_hash) with the last time, then fetch only the changed slides with slides=id:256,id:257 (or deck places such as 3,4). Picture hashes tell unchanged pictures. Picture and font bytes: sp_pptx_media with the parts named here.
+The text on every slide of a .pptx, or with detail=layout everything needed to redraw it: slide size, theme fonts and colors, embedded fonts, and per slide its layout, background, notes and shapes in z-order with positions, fills, lines, text runs (fonts, sizes, colors, superscript), tables (every cell kept) and pictures. Read in place with HTTP range requests: only the XML parts are fetched, never media or the whole file. Every slide has a stable id; detail=index lists each slide's id, title and hash cheaply, and slides= limits text or layout to some slides. Give target (a sharing link, any address, or this server's own /api/sp/pptx link works), or drive_id, item_id and account from sp_list_items. Keep ctag and pass it as if_none_match next time to learn in one call whether the deck changed. To follow a deck over time, call detail=index first and compare each slide's hash (and theme_hash) with the last time, then fetch only the changed slides with slides=id:256,id:257 (or deck places such as 3,4). Picture hashes tell unchanged pictures. Picture and font bytes: sp_media with the parts named here.
 
 |  |  |
 |---|---|

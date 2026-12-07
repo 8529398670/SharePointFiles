@@ -1,6 +1,6 @@
 """Reading SharePoint and OneDrive: the accounts and remotes this server holds,
 listing files, a file's download address, and .pptx slides (their text, or
-their whole layout, and the pictures and fonts in them). Anyone signed in may read, by a
+their whole layout), and the pictures and fonts in an Office file. Anyone signed in may read, by a
 browser or an API key, viewers included; managing accounts and remotes is
 app/routes/sp_admin.py.
 
@@ -20,7 +20,7 @@ from typing import Annotated, Any, ClassVar, Literal
 import msgspec
 from msgspec import UNSET, Meta, UnsetType
 import app.sp  # noqa: F401  (first: puts the sharepointfiles package on the path)
-from sharepointfiles import eot
+from sharepointfiles import docx, eot
 from sharepointfiles.errors import SPFError
 from sharepointfiles.pptx import parse_slides, read_parts, slide_texts
 from sharepointfiles.pptx_layout import deck_index, deck_layout
@@ -306,7 +306,7 @@ def item_meta(item: dict[str, Any]) -> dict[str, Any]:
     "to a plain GET with no headers (curl -o file URL). The address works for anyone who holds it until it "
     "expires, in about an hour (approximate), so it must not be shared or logged. Folders are refused.",
     mcp_note="To copy a presentation's pictures and embedded fonts, either download the whole file and unzip "
-    "ppt/media/* and ppt/fonts/*, or ask sp_pptx_media for the parts sp_read_pptx with detail=layout names. "
+    "ppt/media/* and ppt/fonts/*, or ask sp_media for the parts sp_read_pptx with detail=layout names. "
     "Pass a kept ctag as if_none_match to skip the address when nothing changed.",
     mcp="sp_download_url", read_only=True,
 )
@@ -369,7 +369,7 @@ class Fill(Reply, omit_defaults=True):
     alpha: Annotated[float, Meta(description="Opacity 0..1, when not opaque.")] | UnsetType = UNSET
     stops: list[GradientStop] | UnsetType = UNSET
     angle: Annotated[float, Meta(description="A linear gradient's angle in degrees.")] | UnsetType = UNSET
-    image_part: Annotated[str, Meta(description="A picture fill's part in the zip: fetch it with sp_pptx_media.")] | UnsetType = UNSET
+    image_part: Annotated[str, Meta(description="A picture fill's part in the zip: fetch it with sp_media.")] | UnsetType = UNSET
     hash: Annotated[str, Meta(description="The picture's crc32 and byte size from the zip's directory, such as 1a2b3c4d-52114: equal hashes are the same picture.")] | UnsetType = UNSET
     background: Annotated[str | None, Meta(description="A pattern's background color.")] | UnsetType = UNSET
     theme_style: Annotated[int, Meta(description="A background from the theme's fill styles: its index.")] | UnsetType = UNSET
@@ -515,7 +515,7 @@ class Shape(Reply, omit_defaults=True):
     text_frame: TextFrame | UnsetType = UNSET
     paragraphs: list[Paragraph] | UnsetType = UNSET
     table: Table | UnsetType = UNSET
-    image_part: Annotated[str, Meta(description="A picture's part in the zip, such as ppt/media/image3.png: fetch it with sp_pptx_media.")] | UnsetType = UNSET
+    image_part: Annotated[str, Meta(description="A picture's part in the zip, such as ppt/media/image3.png: fetch it with sp_media.")] | UnsetType = UNSET
     image_url: Annotated[str, Meta(description="A linked (not embedded) picture's address.")] | UnsetType = UNSET
     content_type: str | UnsetType = UNSET
     size: Annotated[int, Meta(description="A picture's bytes.")] | UnsetType = UNSET
@@ -556,7 +556,7 @@ class Theme(Reply):
 class EmbeddedFont(Reply):
     api_name: ClassVar[str] = "PptxEmbeddedFont"
     typeface: str
-    parts: Annotated[dict[str, str], Meta(description="regular, bold, italic, bold_italic: each one's part (ppt/fonts/font1.fntdata), for sp_pptx_media.")]
+    parts: Annotated[dict[str, str], Meta(description="regular, bold, italic, bold_italic: each one's part (ppt/fonts/font1.fntdata), for sp_media.")]
 
 
 class Slide(Reply, omit_defaults=True):
@@ -606,7 +606,7 @@ class ReadPptxReply(Reply, omit_defaults=True):
     "learn in one call whether the deck changed. To follow a deck over time, call detail=index first and "
     "compare each slide's hash (and theme_hash) with the last time, then fetch only the changed slides with "
     "slides=id:256,id:257 (or deck places such as 3,4). Picture hashes tell unchanged pictures. Picture and "
-    "font bytes: sp_pptx_media with the parts named here.",
+    "font bytes: sp_media with the parts named here.",
     mcp="sp_read_pptx", read_only=True,
 )
 def read_pptx(request: Request, body: ReadPptx) -> ReadPptxReply:
@@ -647,17 +647,17 @@ MEDIA_MAX_BYTES = 4 * 1024 * 1024
 MEDIA_MAX_PARTS = 50
 
 
-class PptxMedia(RequestType):
+class Media(RequestType):
     target: FileTarget = ""
     drive_id: DriveID = ""
     item_id: ItemID = ""
     account: AccountName = ""
-    parts: Annotated[str, QUERY, Meta(max_length=4000, description="Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout names them: ppt/media/image3.png,ppt/fonts/font1.fntdata. At most 50, and 4 MB together.", extra={"error": "parts must be at most 4000 characters"})] = ""
+    parts: Annotated[str, QUERY, Meta(max_length=4000, description="Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout or sp_read_docx names them: ppt/media/image3.png,ppt/fonts/font1.fntdata or word/media/image1.png. At most 50, and 4 MB together.", extra={"error": "parts must be at most 4000 characters"})] = ""
     fonts: Annotated[Literal["raw", "ttf"], QUERY, Meta(description="raw (the default): font parts as stored, usually compressed Embedded OpenType that browsers cannot load. ttf: each font part unpacked to a plain TrueType font (font/ttf) a browser's @font-face or any OS can use.")] = "raw"  # type: ignore[assignment]
 
 
 class MediaPart(Reply):
-    api_name: ClassVar[str] = "PptxMediaPart"
+    api_name: ClassVar[str] = "MediaPart"
     part: str
     content_type: str
     size: Annotated[int, Meta(description="Bytes.")]
@@ -666,7 +666,7 @@ class MediaPart(Reply):
     decode_error: Annotated[str, Meta(description="With fonts=ttf, why this font part could not be unpacked; the part is then sent as stored.")] | UnsetType = UNSET
 
 
-class PptxMediaReply(Reply):
+class MediaReply(Reply):
     name: str
     etag: str
     ctag: str
@@ -675,20 +675,22 @@ class PptxMediaReply(Reply):
 
 
 @route(
-    "GET /api/sp/pptx/media", summary="Read pictures and fonts from a presentation",
+    "GET /api/sp/media", summary="Read pictures and fonts from a presentation or document",
     tag=TAG, errors=(400, 404, 409, 429),
-    description="The bytes of some parts of a .pptx (pictures, embedded fonts), base64 in the reply, read in "
-    "place with HTTP range requests: only those zip entries are fetched. At most 4 MB together per call; more "
-    "is refused, saying each part's size. With fonts=ttf, embedded fonts come back as plain TrueType.",
+    description="The bytes of some parts of a .pptx or .docx (pictures, embedded fonts; any zip entry of an "
+    "Office file), base64 in the reply, read in place with HTTP range requests: only those zip entries are "
+    "fetched. At most 4 MB together per call; more is refused, saying each part's size. With fonts=ttf, "
+    "embedded fonts come back as plain TrueType.",
     mcp_note="Take the parts from sp_read_pptx with detail=layout (image_part, background image_part, "
-    "embedded_fonts parts). Pass fonts=ttf for fonts a browser can load. For more than 4 MB, ask in several "
-    "calls, or use sp_download_url and unzip ppt/media/* yourself.",
-    mcp="sp_pptx_media", read_only=True,
+    "embedded_fonts parts) or from sp_read_docx (images' part, embedded_fonts parts). Pass fonts=ttf for fonts "
+    "a browser can load. For more than 4 MB, ask in several calls, or use sp_download_url and unzip the file "
+    "yourself.",
+    mcp="sp_media", read_only=True,
 )
-def pptx_media(request: Request, body: PptxMedia) -> PptxMediaReply:
+def media(request: Request, body: Media) -> MediaReply:
     wanted = list(dict.fromkeys(p.strip().lstrip("/") for p in body.parts.split(",") if p.strip()))
     if not wanted:
-        raise Refused(400, "parts is required: such as ppt/media/image1.png")
+        raise Refused(400, "parts is required: such as ppt/media/image1.png or word/media/image1.png")
     if len(wanted) > MEDIA_MAX_PARTS:
         raise Refused(400, f"at most {MEDIA_MAX_PARTS} parts per call")
     with sp_errors():
@@ -697,26 +699,30 @@ def pptx_media(request: Request, body: PptxMedia) -> PptxMediaReply:
         file_only(item)
         try:
             found = read_parts(resolved.graph, resolved.drive_id, item["id"], wanted, MEDIA_MAX_BYTES, item)
-        except zipfile.BadZipFile:
-            raise SPFError(f"{item['name']} could not be read as a zip (.pptx)", "not_pptx") from None
-    return PptxMediaReply(
+            keys: dict[str, str] = {}
+            if body.fonts == "ttf" and any(name.startswith("word/fonts/") for name, _ in found):
+                keys = docx.read_font_keys(resolved.graph, resolved.drive_id, item["id"], item)
+        except (zipfile.BadZipFile, KeyError, ET.ParseError):
+            raise SPFError(f"{item['name']} could not be read as a zip (an Office file)", "not_zip") from None
+    return MediaReply(
         name=item.get("name", ""), etag=item.get("eTag", ""), ctag=item.get("cTag", ""),
         total_bytes=sum(len(data) for _, data in found),
-        parts=[media_part(name, data, body.fonts == "ttf") for name, data in found],
+        parts=[media_part(name, data, body.fonts == "ttf", keys.get(name, "")) for name, data in found],
     )
 
 
-FONT_PART = re.compile(r"ppt/fonts/[^/]+\.(fntdata|odttf|ttf|otf|eot)$", re.IGNORECASE)
+FONT_PART = re.compile(r"(ppt|word)/fonts/[^/]+\.(fntdata|odttf|ttf|otf|eot)$", re.IGNORECASE)
 
 
-def media_part(name: str, data: bytes, as_ttf: bool) -> MediaPart:
-    """One part for the reply; with as_ttf, an embedded font is unpacked to plain TrueType."""
+def media_part(name: str, data: bytes, as_ttf: bool, font_key: str = "") -> MediaPart:
+    """One part for the reply; with as_ttf, an embedded font is unpacked to plain TrueType.
+    font_key: a Word font's fontKey GUID, which unscrambles it (a PowerPoint font's is in its name)."""
     content_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
     extra: dict[str, str] = {}
     if as_ttf and FONT_PART.match(name):
         try:
             was = font_kind(data)
-            data, content_type = eot.to_ttf(data, name), "font/ttf"
+            data, content_type = eot.to_ttf(data, f"{font_key}.odttf" if font_key else name), "font/ttf"
             extra["decoded_from"] = was
         except (eot.FontError, struct.error, IndexError) as e:
             extra["decode_error"] = str(e) or type(e).__name__

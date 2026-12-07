@@ -17,12 +17,15 @@
   sharepointfiles pptx <drive_id> <item_id>               # slide text, partial range reads
   sharepointfiles pptx --layout <drive_id> <item_id>      # fonts, colors, positions, tables, as JSON
   sharepointfiles pptx --index <drive_id> <item_id>       # per slide id, title and hash, as JSON
+  sharepointfiles docx <drive_id> <item_id>               # a Word document as Markdown
+  sharepointfiles docx --json <drive_id> <item_id>        # its blocks, comments, notes, headers, as JSON
+  sharepointfiles docx --outline <drive_id> <item_id>     # its headings, block ranges and hashes, as JSON
   sharepointfiles download <url | remote:path> [-o FILE]  # whole file (default: its own name here)
   sharepointfiles open <url | remote:path>                # open in desktop Word/Excel/PowerPoint
   sharepointfiles open --web <url | remote:path>          # open in Office for the web (browser)
 
 Remotes remember the account they were added with; --account picks the account for
-login, import, remote add, ls me, ls <host> <site-path>, pptx and download.
+login, import, remote add, ls me, ls <host> <site-path>, pptx, docx and download.
 """
 import json
 import os
@@ -34,6 +37,7 @@ from .auth import get_token, import_rclone, login
 from .config import Config
 from .files import direct_url, download, resolve
 from .graph import Graph
+from . import docx
 from .pptx import slide_texts
 from .pptx_layout import deck_index, deck_layout
 
@@ -150,6 +154,17 @@ def main(argv=None):
         print()
     elif a[0] == "pptx" and len(a) == 4 and a[1] == "--index":
         json.dump(deck_index(graph(), a[2], a[3]), sys.stdout, indent=1, ensure_ascii=False)
+        print()
+    elif a[0] == "docx" and len(a) == 3:
+        doc = docx.read_document(graph(), a[1], a[2])
+        sys.stdout.write(docx.to_markdown(doc, doc["blocks"]))
+    elif a[0] == "docx" and len(a) == 4 and a[1] in ("--json", "--outline"):
+        doc = docx.read_document(graph(), a[2], a[3])
+        if a[1] == "--outline":
+            out = {"hash": docx.document_hash(doc["blocks"]), "sections": docx.outline(doc["blocks"])}
+        else:
+            out = {**doc, "blocks": [docx.public(b) for b in doc["blocks"]]}
+        json.dump(out, sys.stdout, indent=1, ensure_ascii=False)
         print()
     elif a[0] == "download" and len(a) in (2, 4) and (len(a) == 2 or a[2] in ("-o", "--output")):
         ref = resolve(a[1], config=cfg, account=account)
