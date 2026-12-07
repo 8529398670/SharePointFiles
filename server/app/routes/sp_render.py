@@ -1,7 +1,7 @@
-"""A picture of a presentation: sp_render_pptx. Microsoft converts the .pptx to
-a PDF (Graph's /content?format=pdf), the PDF is kept on disk beside the server's
-data for as long as the file's ctag stays the same, and the slides are returned
-as that PDF or rasterised to PNG here. Anyone signed in may read. The Graph
+"""A picture of an Office file: sp_render. Microsoft converts the presentation,
+document or spreadsheet to a PDF (Graph's /content?format=pdf), the PDF is kept
+on disk beside the server's data for as long as the file's ctag stays the same,
+and the pages are returned as that PDF or rasterised to PNG here. Anyone signed in may read. The Graph
 call and the rasterising block, so the handler is a plain function and runs in a
 worker thread.
 """
@@ -30,7 +30,7 @@ from app.apidocs import Request as RequestType
 from app.core.config import Config
 from app.routes.helpers import DateTime, Refused, get_config
 from app.routes.sharepoint import (
-    PPTX_EXTENSIONS, TAG, AccountName, DriveID, FileTarget, IfNoneMatch, ItemID, file_only, item_meta, locate, same_ctag,
+    TAG, AccountName, DriveID, FileTarget, IfNoneMatch, ItemID, file_only, item_meta, locate, same_ctag,
 )
 from app.routes.sp_helpers import sp_errors
 
@@ -42,6 +42,12 @@ CACHE_KEEP = 10
 CONVERT_TIMEOUT = (15, 180)
 # A converted PDF larger than this is not downloaded at all.
 PDF_MAX_BYTES = 200 * 1024 * 1024
+# What Graph's format=pdf converts, by kind: what the reply calls a page.
+RENDER_KINDS = {
+    **dict.fromkeys((".pptx", ".pptm", ".ppt", ".ppsx", ".ppsxm", ".pps", ".potx", ".potm", ".pot", ".odp"), "presentation"),
+    **dict.fromkeys((".docx", ".doc", ".odt", ".rtf"), "document"),
+    **dict.fromkeys((".xlsx", ".xls", ".ods", ".csv"), "spreadsheet"),
+}
 # Graph's answers to "I will not convert that".
 NOT_CONVERTIBLE = {400, 406, 415, 422, 501}
 
@@ -51,44 +57,45 @@ _fill_locks: dict[str, threading.Lock] = {}
 _fill_locks_guard = threading.Lock()
 
 
-class RenderPptx(RequestType):
+class Render(RequestType):
     target: FileTarget = ""
     drive_id: DriveID = ""
     item_id: ItemID = ""
     account: AccountName = ""
-    format: Annotated[Literal["pdf", "png"], QUERY, Meta(description="png (the default): each requested slide as a PNG image. pdf: the whole presentation as one PDF, when it is at most 4 MB.")] = "png"  # type: ignore[assignment]
-    slides: Annotated[str, QUERY, Meta(max_length=1000, description="With format=png: which slides, 1-based, comma-separated, ranges allowed: 1,3,5-7. Empty: all of them. Ignored for pdf.", extra={"error": "slides must be at most 1000 characters"})] = ""
+    format: Annotated[Literal["pdf", "png"], QUERY, Meta(description="png (the default): each requested page as a PNG image. pdf: the whole file as one PDF, when it is at most 4 MB.")] = "png"  # type: ignore[assignment]
+    pages: Annotated[str, QUERY, Meta(max_length=1000, description="With format=png: which pages (a presentation's slides), 1-based, comma-separated, ranges allowed: 1,3,5-7. Empty: all of them. Ignored for pdf.", extra={"error": "pages must be at most 1000 characters"})] = ""
     width: Annotated[int, QUERY, Meta(ge=200, le=3840, description="With format=png: the width of each image in pixels, 200 to 3840. Default 1280.", extra={"error": "width must be a whole number from 200 to 3840"})] = 1280
     if_none_match: IfNoneMatch = ""
 
 
-class RenderedSlide(Reply):
-    api_name: ClassVar[str] = "PptxRenderedSlide"
-    api_doc: ClassVar[str] = "One slide as a PNG image."
-    number: Annotated[int, Meta(description="The slide's 1-based position in the deck.")]
+class RenderedPage(Reply):
+    api_name: ClassVar[str] = "RenderedPage"
+    api_doc: ClassVar[str] = "One page of the PDF (a presentation's slide) as a PNG image."
+    number: Annotated[int, Meta(description="The page's 1-based position in the PDF.")]
     width: Annotated[int, Meta(description="Pixels.")]
     height: Annotated[int, Meta(description="Pixels.")]
     size: Annotated[int, Meta(description="Bytes of the PNG.")]
     data_base64: Annotated[str, Meta(description="The PNG, base64.")]
 
 
-class RenderPptxReply(Reply, omit_defaults=True):
+class RenderReply(Reply, omit_defaults=True):
     name: str
     drive_id: str
     item_id: str
     account: str
-    size: Annotated[int, Meta(description="Bytes of the .pptx.")]
+    kind: Annotated[str, Meta(description="presentation, document or spreadsheet, from the file's extension.")]
+    size: Annotated[int, Meta(description="Bytes of the file.")]
     modified: DateTime | None
     etag: str
     ctag: Annotated[str, Meta(description="Changes whenever the content changes: pass it back as if_none_match.")]
     unchanged: Annotated[bool, Meta(description="True when if_none_match was the current ctag; then nothing is converted or sent.")] = False
-    page_count: Annotated[int, Meta(description="Slides in the presentation.")] | UnsetType = UNSET
+    page_count: Annotated[int, Meta(description="Pages in Microsoft's PDF: a presentation's slides, a document's pages, a spreadsheet's printed pages.")] | UnsetType = UNSET
     format: Annotated[str, Meta(description="pdf or png, as asked.")] | UnsetType = UNSET
     pdf_size: Annotated[int, Meta(description="With format=pdf: bytes of the PDF.")] | UnsetType = UNSET
     pdf_base64: Annotated[str, Meta(description="With format=pdf: the PDF, base64.")] | UnsetType = UNSET
-    slides: Annotated[list[RenderedSlide], Meta(description="With format=png: the images, in the order asked.")] | UnsetType = UNSET
-    truncated: Annotated[bool, Meta(description="True when the images would have passed 4 MB together: only the first ones are here, and next_slides names the rest.")] = False
-    next_slides: Annotated[list[int], Meta(description="When truncated: the slides not returned, to ask for in the next call.")] | UnsetType = UNSET
+    pages: Annotated[list[RenderedPage], Meta(description="With format=png: the images, in the order asked.")] | UnsetType = UNSET
+    truncated: Annotated[bool, Meta(description="True when the images would have passed 4 MB together: only the first ones are here, and next_pages names the rest.")] = False
+    next_pages: Annotated[list[int], Meta(description="When truncated: the pages not returned, to ask for in the next call.")] | UnsetType = UNSET
 
 
 # --- the cache ---------------------------------------------------------------------------------
@@ -200,8 +207,8 @@ def rasterise(page: pypdfium2.PdfPage, width: int) -> tuple[int, int, bytes]:
         bitmap.close()
 
 
-def parse_slides(text: str, count: int) -> list[int]:
-    """1,3,5-7 as slide numbers, in the order given, each once; empty is all."""
+def parse_pages(text: str, count: int) -> list[int]:
+    """1,3,5-7 as page numbers, in the order given, each once; empty is all."""
     if not text.strip():
         return list(range(1, count + 1))
     wanted: list[int] = []
@@ -212,52 +219,58 @@ def parse_slides(text: str, count: int) -> list[int]:
         try:
             first, last = int(low), int(high) if dash else int(low)
         except ValueError:
-            raise Refused(400, f"slides must be numbers such as 1,3,5-7, not {part!r}") from None
+            raise Refused(400, f"pages must be numbers such as 1,3,5-7, not {part!r}") from None
         if first < 1 or last < first or last > count:
-            raise Refused(400, f"slide {part} is out of range: the deck has {count} slides")
+            raise Refused(400, f"page {part} is out of range: the PDF has {count} pages")
         wanted += [n for n in range(first, last + 1) if n not in wanted]
     if not wanted:
-        raise Refused(400, "slides names no slide")
+        raise Refused(400, "pages names no page")
     return wanted
 
 
 @route(
-    "GET /api/sp/pptx/render", summary="Render a presentation's slides",
+    "GET /api/sp/render", summary="Render a presentation, document or spreadsheet",
     tag=TAG, errors=(400, 404, 409, 429),
-    description="A true picture of a .pptx: Microsoft converts it to a PDF, and the slides come back as PNG "
-    "images (the default, each width pixels wide, 1280 unless asked) or as that PDF. Fonts, pictures, "
-    "charts and effects are drawn as PowerPoint draws them, which the text and layout of sp_read_pptx "
-    "cannot promise. The first call for a file takes up to a minute while Microsoft converts it; the PDF "
-    "is then kept on the server until the file changes, so asking for other slides is quick. A reply "
-    "carries at most 4 MB of images: when more was asked for, the first slides are returned with truncated: "
-    "true and next_slides naming the rest. Slide numbers are the PDF's pages; if Microsoft leaves hidden "
-    "slides out, page_count is smaller than the deck's slide count and the numbers skip them.",
-    mcp_note="Give target, or drive_id, item_id and account from sp_list_items. Use slides=1,2 to look at a few "
-    "slides, and ask again with next_slides when truncated is true. format=pdf returns the whole deck as one "
-    "PDF only up to 4 MB; for a larger deck use png with slides. Pass a kept ctag as if_none_match to learn in "
-    "one call whether the deck changed.",
-    mcp="sp_render_pptx", read_only=True,
+    description="A true picture of an Office file: Microsoft converts it to a PDF, and its pages come back as PNG "
+    "images (the default, each width pixels wide, 1280 unless asked) or as that PDF. Works for presentations "
+    "(.pptx, .ppt, .ppsx, .potx, .odp and the like: one page per slide), documents (.docx, .doc, .odt, .rtf) "
+    "and spreadsheets (.xlsx, .xls, .ods, .csv: the sheets as Excel would print them, so a wide sheet may "
+    "span several pages and a print area limits what is drawn). Fonts, pictures, charts and effects are "
+    "drawn as Office draws them, which the text and layout of sp_read_pptx cannot promise. The first call "
+    "for a file takes up to a minute while Microsoft converts it; the PDF is then kept on the server until "
+    "the file changes, so asking for other pages is quick. A reply carries at most 4 MB of images: when more "
+    "was asked for, the first pages are returned with truncated: true and next_pages naming the rest. Page "
+    "numbers are the PDF's; if Microsoft leaves a presentation's hidden slides out, page_count is smaller "
+    "than the deck's slide count and the numbers skip them.",
+    mcp_note="Give target, or drive_id, item_id and account from sp_list_items. Use pages=1,2 to look at a few "
+    "pages (slides, for a deck), and ask again with next_pages when truncated is true. format=pdf returns the "
+    "whole file as one PDF only up to 4 MB; for a larger one use png with pages. Pass a kept ctag as "
+    "if_none_match to learn in one call whether the file changed.",
+    mcp="sp_render", read_only=True,
 )
-def render_pptx(request: Request, body: RenderPptx) -> RenderPptxReply:
+def render(request: Request, body: Render) -> RenderReply:
     with sp_errors():
         resolved = locate(request, body.target, body.drive_id, body.item_id, body.account)
         item = resolved.item
         file_only(item)
-        if not item.get("name", "").lower().endswith(PPTX_EXTENSIONS):
-            raise SPFError(f"{item.get('name') or 'That'} is not a .pptx", "not_pptx")
+        name = item.get("name", "")
+        kind = RENDER_KINDS.get(Path(name.lower()).suffix)
+        if kind is None:
+            raise SPFError(f"{name or 'That'} is not a presentation, document or spreadsheet Microsoft can "
+                           "convert to PDF", "not_renderable")
         meta = dict(name=item["name"], drive_id=resolved.drive_id, item_id=item["id"], account=resolved.account,
-                    **item_meta(item))
+                    kind=kind, **item_meta(item))
         if same_ctag(item, body.if_none_match):
-            return RenderPptxReply(**meta, unchanged=True)
+            return RenderReply(**meta, unchanged=True)
         path = converted_pdf(request, resolved, item)
         if body.format == "pdf":
             size = path.stat().st_size
             if size > RENDER_MAX_BYTES:
                 raise Refused(400, f"the PDF is {size} bytes, more than the {RENDER_MAX_BYTES} a reply may carry: "
-                                   "ask for format=png with slides=, a few slides at a time")
+                                   "ask for format=png with pages=, a few pages at a time")
             with PDFIUM_LOCK:
                 count = pdf_page_count(path)
-            return RenderPptxReply(**meta, page_count=count, format="pdf", pdf_size=size,
+            return RenderReply(**meta, page_count=count, format="pdf", pdf_size=size,
                                    pdf_base64=base64.b64encode(path.read_bytes()).decode())
         with PDFIUM_LOCK:
             return render_png(path, meta, body)
@@ -275,7 +288,7 @@ def pdf_page_count(path: Path) -> int:
         document.close()
 
 
-def render_png(path: Path, meta: dict, body: RenderPptx) -> RenderPptxReply:
+def render_png(path: Path, meta: dict, body: Render) -> RenderReply:
     try:
         document = pypdfium2.PdfDocument(path)
     except pypdfium2.PdfiumError:
@@ -283,8 +296,8 @@ def render_png(path: Path, meta: dict, body: RenderPptx) -> RenderPptxReply:
         raise SPFError("Microsoft's PDF could not be read; try again", "not_convertible") from None
     try:
         count = len(document)
-        wanted = parse_slides(body.slides, count)
-        images: list[RenderedSlide] = []
+        wanted = parse_pages(body.pages, count)
+        images: list[RenderedPage] = []
         total = 0
         for position, number in enumerate(wanted):
             page = document[number - 1]
@@ -294,14 +307,14 @@ def render_png(path: Path, meta: dict, body: RenderPptx) -> RenderPptxReply:
                 page.close()
             if total + len(png) > RENDER_MAX_BYTES:
                 if not images:
-                    raise Refused(400, f"slide {number} alone is {len(png)} bytes as a PNG, more than the "
+                    raise Refused(400, f"page {number} alone is {len(png)} bytes as a PNG, more than the "
                                        f"{RENDER_MAX_BYTES} a reply may carry: ask for a smaller width")
-                return RenderPptxReply(**meta, page_count=count, format="png", slides=images, truncated=True,
-                                       next_slides=wanted[position:])
+                return RenderReply(**meta, page_count=count, format="png", pages=images, truncated=True,
+                                   next_pages=wanted[position:])
             total += len(png)
-            images.append(RenderedSlide(number=number, width=width, height=height, size=len(png),
+            images.append(RenderedPage(number=number, width=width, height=height, size=len(png),
                                         data_base64=base64.b64encode(png).decode()))
-        return RenderPptxReply(**meta, page_count=count, format="png", slides=images)
+        return RenderReply(**meta, page_count=count, format="png", pages=images)
     except pypdfium2.PdfiumError:
         path.unlink(missing_ok=True)
         raise SPFError("Microsoft's PDF could not be drawn; try again", "not_convertible") from None

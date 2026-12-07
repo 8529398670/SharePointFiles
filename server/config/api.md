@@ -1781,8 +1781,8 @@ Bring back a file you deleted, while it is still in the bin and your storage quo
 | GET | [`/api/sp/libraries`](#get-apisplibraries) | List a site's libraries | browser session or API key, anyone signed in |
 | GET | [`/api/sp/pptx`](#get-apisppptx) | Read a presentation | browser session or API key, anyone signed in |
 | GET | [`/api/sp/pptx/media`](#get-apisppptxmedia) | Read pictures and fonts from a presentation | browser session or API key, anyone signed in |
-| GET | [`/api/sp/pptx/render`](#get-apisppptxrender) | Render a presentation's slides | browser session or API key, anyone signed in |
 | GET | [`/api/sp/remotes`](#get-apispremotes) | List remotes | browser session or API key, anyone signed in |
+| GET | [`/api/sp/render`](#get-apisprender) | Render a presentation, document or spreadsheet | browser session or API key, anyone signed in |
 
 ### POST /api/admin/sp/accounts/{name}/check
 
@@ -2454,52 +2454,6 @@ The bytes of some parts of a .pptx (pictures, embedded fonts), base64 in the rep
 | `parts` | array of [`PptxMediaPart`](#pptxmediapart) | yes |  |  |
 | `total_bytes` | integer | yes |  |  |
 
-### GET /api/sp/pptx/render
-
-Render a presentation's slides
-
-A true picture of a .pptx: Microsoft converts it to a PDF, and the slides come back as PNG images (the default, each width pixels wide, 1280 unless asked) or as that PDF. Fonts, pictures, charts and effects are drawn as PowerPoint draws them, which the text and layout of sp_read_pptx cannot promise. The first call for a file takes up to a minute while Microsoft converts it; the PDF is then kept on the server until the file changes, so asking for other slides is quick. A reply carries at most 4 MB of images: when more was asked for, the first slides are returned with truncated: true and next_slides naming the rest. Slide numbers are the PDF's pages; if Microsoft leaves hidden slides out, page_count is smaller than the deck's slide count and the numbers skip them.
-
-|  |  |
-|---|---|
-| Who may call | browser session or API key, anyone signed in |
-| MCP tool | [`sp_render_pptx`](mcp.md#sp_render_pptx) |
-| Errors | 400, 401, 404, 409, 429, 503 |
-
-**Parameters**
-
-| Name | In | Type | Required | Limits | Description |
-|---|---|---|---|---|---|
-| `target` | query | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
-| `drive_id` | query | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
-| `item_id` | query | string | no | at most 200 characters |  |
-| `account` | query | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
-| `format` | query | string | no | one of `pdf`, `png`; default `png` | png (the default): each requested slide as a PNG image. pdf: the whole presentation as one PDF, when it is at most 4 MB. |
-| `slides` | query | string | no | at most 1000 characters | With format=png: which slides, 1-based, comma-separated, ranges allowed: 1,3,5-7. Empty: all of them. Ignored for pdf. |
-| `width` | query | integer | no | 200 to 3840; default `1280` | With format=png: the width of each image in pixels, 200 to 3840. Default 1280. |
-| `if_none_match` | query | string | no | at most 400 characters | A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read. |
-
-**Reply 200**: Success
-
-| Field | Type | Required | Limits | Description |
-|---|---|---|---|---|
-| `account` | string | yes |  |  |
-| `ctag` | string | yes |  | Changes whenever the content changes: pass it back as if_none_match. |
-| `drive_id` | string | yes |  |  |
-| `etag` | string | yes |  |  |
-| `format` | string | no |  | pdf or png, as asked. |
-| `item_id` | string | yes |  |  |
-| `modified` | string (date-time) or null | yes |  |  |
-| `name` | string | yes |  |  |
-| `next_slides` | array of integer | no |  | When truncated: the slides not returned, to ask for in the next call. |
-| `page_count` | integer | no |  | Slides in the presentation. |
-| `pdf_base64` | string | no |  | With format=pdf: the PDF, base64. |
-| `pdf_size` | integer | no |  | With format=pdf: bytes of the PDF. |
-| `size` | integer | yes |  | Bytes of the .pptx. |
-| `slides` | array of [`PptxRenderedSlide`](#pptxrenderedslide) | no |  | With format=png: the images, in the order asked. |
-| `truncated` | boolean | no |  | True when the images would have passed 4 MB together: only the first ones are here, and next_slides names the rest. |
-| `unchanged` | boolean | no |  | True when if_none_match was the current ctag; then nothing is converted or sent. |
-
 ### GET /api/sp/remotes
 
 List remotes
@@ -2526,6 +2480,53 @@ The named drives (SharePoint libraries and OneDrives), a page at a time.
 | `next` | integer or null | yes |  | Offset of the next page, or null on the last one. |
 | `remotes` | array of [`Remote`](#remote) | yes |  |  |
 | `total` | integer | yes |  |  |
+
+### GET /api/sp/render
+
+Render a presentation, document or spreadsheet
+
+A true picture of an Office file: Microsoft converts it to a PDF, and its pages come back as PNG images (the default, each width pixels wide, 1280 unless asked) or as that PDF. Works for presentations (.pptx, .ppt, .ppsx, .potx, .odp and the like: one page per slide), documents (.docx, .doc, .odt, .rtf) and spreadsheets (.xlsx, .xls, .ods, .csv: the sheets as Excel would print them, so a wide sheet may span several pages and a print area limits what is drawn). Fonts, pictures, charts and effects are drawn as Office draws them, which the text and layout of sp_read_pptx cannot promise. The first call for a file takes up to a minute while Microsoft converts it; the PDF is then kept on the server until the file changes, so asking for other pages is quick. A reply carries at most 4 MB of images: when more was asked for, the first pages are returned with truncated: true and next_pages naming the rest. Page numbers are the PDF's; if Microsoft leaves a presentation's hidden slides out, page_count is smaller than the deck's slide count and the numbers skip them.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`sp_render`](mcp.md#sp_render) |
+| Errors | 400, 401, 404, 409, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `target` | query | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
+| `drive_id` | query | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
+| `item_id` | query | string | no | at most 200 characters |  |
+| `account` | query | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
+| `format` | query | string | no | one of `pdf`, `png`; default `png` | png (the default): each requested page as a PNG image. pdf: the whole file as one PDF, when it is at most 4 MB. |
+| `pages` | query | string | no | at most 1000 characters | With format=png: which pages (a presentation's slides), 1-based, comma-separated, ranges allowed: 1,3,5-7. Empty: all of them. Ignored for pdf. |
+| `width` | query | integer | no | 200 to 3840; default `1280` | With format=png: the width of each image in pixels, 200 to 3840. Default 1280. |
+| `if_none_match` | query | string | no | at most 400 characters | A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `account` | string | yes |  |  |
+| `ctag` | string | yes |  | Changes whenever the content changes: pass it back as if_none_match. |
+| `drive_id` | string | yes |  |  |
+| `etag` | string | yes |  |  |
+| `format` | string | no |  | pdf or png, as asked. |
+| `item_id` | string | yes |  |  |
+| `kind` | string | yes |  | presentation, document or spreadsheet, from the file's extension. |
+| `modified` | string (date-time) or null | yes |  |  |
+| `name` | string | yes |  |  |
+| `next_pages` | array of integer | no |  | When truncated: the pages not returned, to ask for in the next call. |
+| `page_count` | integer | no |  | Pages in Microsoft's PDF: a presentation's slides, a document's pages, a spreadsheet's printed pages. |
+| `pages` | array of [`RenderedPage`](#renderedpage) | no |  | With format=png: the images, in the order asked. |
+| `pdf_base64` | string | no |  | With format=pdf: the PDF, base64. |
+| `pdf_size` | integer | no |  | With format=pdf: bytes of the PDF. |
+| `size` | integer | yes |  | Bytes of the file. |
+| `truncated` | boolean | no |  | True when the images would have passed 4 MB together: only the first ones are here, and next_pages names the rest. |
+| `unchanged` | boolean | no |  | True when if_none_match was the current ctag; then nothing is converted or sent. |
 
 ## Admin
 
@@ -5022,16 +5023,6 @@ One of these:
 | `space_before` | [`PptxSpacing`](#pptxspacing) | no |  |  |
 | `text` | string | yes |  |  |
 
-### PptxRenderedSlide
-
-| Field | Type | Required | Limits | Description |
-|---|---|---|---|---|
-| `data_base64` | string | yes |  | The PNG, base64. |
-| `height` | integer | yes |  | Pixels. |
-| `number` | integer | yes |  | The slide's 1-based position in the deck. |
-| `size` | integer | yes |  | Bytes of the PNG. |
-| `width` | integer | yes |  | Pixels. |
-
 ### PptxRun
 
 | Field | Type | Required | Limits | Description |
@@ -5188,6 +5179,16 @@ One of these:
 | `name` | string | yes |  |  |
 | `source` | string | yes |  |  |
 | `web_url` | string | yes |  |  |
+
+### RenderedPage
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `data_base64` | string | yes |  | The PNG, base64. |
+| `height` | integer | yes |  | Pixels. |
+| `number` | integer | yes |  | The page's 1-based position in the PDF. |
+| `size` | integer | yes |  | Bytes of the PNG. |
+| `width` | integer | yes |  | Pixels. |
 
 ### Revoked
 

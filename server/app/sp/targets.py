@@ -35,7 +35,7 @@ from app.sp.service import SharePoint
 # walk's own fields.
 ITEM_SELECT = "id,name,size,folder,file,lastModifiedDateTime,webUrl,webDavUrl,parentReference,eTag,cTag"
 # This server's own routes whose links name a drive item: their ids are used as they are.
-OWN_PATHS = ("/api/sp/pptx", "/api/sp/item", "/api/sp/items", "/api/sp/download", "/api/sp/pptx/media", "/api/sp/pptx/render")
+OWN_PATHS = ("/api/sp/pptx", "/api/sp/item", "/api/sp/items", "/api/sp/download", "/api/sp/pptx/media", "/api/sp/render")
 
 
 @dataclass

@@ -1,4 +1,4 @@
-"""sp_render_pptx: Microsoft's PDF of a deck, kept by ctag, and its slides as
+"""sp_render: Microsoft's PDF of an Office file, kept by ctag, and its pages as
 PNG or PDF. Graph's /content?format=pdf is faked with a small PDF written here
 (page 1: 400x300 pt with a red square, page 2: 200x400 pt, page 3: 400x300 pt)."""
 from __future__ import annotations
@@ -93,29 +93,30 @@ class SharePointRenderTest(RoutesTestCase):
     def render(self, **query: str) -> tuple[int, Any]:
         query = {"drive_id": DRIVE, "item_id": ITEM, "account": "school", **query}
         qs = "&".join(f"{k}={requests.utils.quote(v, safe='')}" for k, v in query.items())
-        return self.call("GET", f"/api/sp/pptx/render?{qs}", key=self.user_key)
+        return self.call("GET", f"/api/sp/render?{qs}", key=self.user_key)
 
-    def test_png_slides_are_real_pngs_of_the_asked_width(self) -> None:
+    def test_png_pages_are_real_pngs_of_the_asked_width(self) -> None:
         status, body = self.render(width="800")
         self.assertEqual(status, 200, body)
-        self.assertEqual((body["page_count"], body["format"], body["ctag"], body["name"]), (3, "png", CTAG, "New.pptx"))
+        self.assertEqual((body["page_count"], body["format"], body["ctag"], body["name"], body["kind"]),
+                         (3, "png", CTAG, "New.pptx", "presentation"))
         self.assertFalse(body.get("truncated"))
-        self.assertEqual([s["number"] for s in body["slides"]], [1, 2, 3])
-        self.assertEqual([(s["width"], s["height"]) for s in body["slides"]], [(800, 600), (800, 1600), (800, 600)])
-        width, height, rows = decode_png(base64.b64decode(body["slides"][0]["data_base64"]))
+        self.assertEqual([s["number"] for s in body["pages"]], [1, 2, 3])
+        self.assertEqual([(s["width"], s["height"]) for s in body["pages"]], [(800, 600), (800, 1600), (800, 600)])
+        width, height, rows = decode_png(base64.b64decode(body["pages"][0]["data_base64"]))
         self.assertEqual((width, height), (800, 600))
-        self.assertEqual(len(base64.b64decode(body["slides"][0]["data_base64"])), body["slides"][0]["size"])
+        self.assertEqual(len(base64.b64decode(body["pages"][0]["data_base64"])), body["pages"][0]["size"])
         self.assertEqual(rows[-1][3:6], b"\xff\x00\x00")      # red square at the bottom left, RGB order
         self.assertEqual(rows[0][-3:], b"\xff\xff\xff")       # white background elsewhere
 
-    def test_slides_filter_and_default_width(self) -> None:
-        status, body = self.render(slides="3,1,3")
+    def test_pages_filter_and_default_width(self) -> None:
+        status, body = self.render(pages="3,1,3")
         self.assertEqual(status, 200, body)
-        self.assertEqual([(s["number"], s["width"]) for s in body["slides"]], [(3, 1280), (1, 1280)])
-        status, body = self.render(slides="2-3")
-        self.assertEqual([s["number"] for s in body["slides"]], [2, 3])
+        self.assertEqual([(s["number"], s["width"]) for s in body["pages"]], [(3, 1280), (1, 1280)])
+        status, body = self.render(pages="2-3")
+        self.assertEqual([s["number"] for s in body["pages"]], [2, 3])
         for bad in ("4", "0", "x", "3-2"):
-            self.assertEqual(self.render(slides=bad)[0], 400, bad)
+            self.assertEqual(self.render(pages=bad)[0], 400, bad)
 
     def test_width_bounds(self) -> None:
         self.assertEqual(self.render(width="100")[0], 400)
@@ -126,44 +127,44 @@ class SharePointRenderTest(RoutesTestCase):
         self.assertEqual(status, 200, body)
         self.assertEqual(base64.b64decode(body["pdf_base64"]), PDF)
         self.assertEqual((body["pdf_size"], body["page_count"]), (len(PDF), 3))
-        self.assertNotIn("slides", body)
+        self.assertNotIn("pages", body)
 
     def test_big_pdf_is_refused_with_advice(self) -> None:
         with mock.patch.object(sp_render, "RENDER_MAX_BYTES", 100):
             status, body = self.render(format="pdf")
         self.assertEqual(status, 400, body)
-        self.assertIn("slides", body["error"])
+        self.assertIn("pages", body["error"])
 
     def test_truncation_returns_what_fits_and_names_the_rest(self) -> None:
         _, whole = self.render(width="400")
-        first, second = whole["slides"][0]["size"], whole["slides"][1]["size"]
+        first, second = whole["pages"][0]["size"], whole["pages"][1]["size"]
         with mock.patch.object(sp_render, "RENDER_MAX_BYTES", first + second + 1):
             status, body = self.render(width="400")
         self.assertEqual(status, 200, body)
         self.assertTrue(body["truncated"])
-        self.assertEqual([s["number"] for s in body["slides"]], [1, 2])
-        self.assertEqual(body["next_slides"], [3])
+        self.assertEqual([s["number"] for s in body["pages"]], [1, 2])
+        self.assertEqual(body["next_pages"], [3])
         with mock.patch.object(sp_render, "RENDER_MAX_BYTES", first + 1):
-            _, body = self.render(width="400", slides="1,2,3")
-        self.assertEqual((len(body["slides"]), body["next_slides"]), (1, [2, 3]))
+            _, body = self.render(width="400", pages="1,2,3")
+        self.assertEqual((len(body["pages"]), body["next_pages"]), (1, [2, 3]))
         with mock.patch.object(sp_render, "RENDER_MAX_BYTES", 10):
             self.assertEqual(self.render(width="400")[0], 400)
 
     def test_pdf_is_converted_once_per_ctag_and_cache_is_bounded(self) -> None:
-        self.render(slides="1")
-        self.render(slides="2")
+        self.render(pages="1")
+        self.render(pages="2")
         self.render(format="pdf")
         self.assertEqual(len(self.graph.pdf_calls), 1)
         self.assertIn(f"/drives/{DRIVE.replace('!', '!')}/items/{ITEM}/content?format=pdf", self.graph.pdf_calls[0])
         self.graph.items[ITEM]["cTag"] = '"c:{DECK},4"'
-        self.render(slides="1")
+        self.render(pages="1")
         self.assertEqual(len(self.graph.pdf_calls), 2)
         directory = sp_render.cache_dir_for(self.cfg)
         self.assertEqual(len(list(directory.glob("*.pdf"))), 2)
         with mock.patch.object(sp_render, "CACHE_KEEP", 2):
             for n in range(5, 8):
                 self.graph.items[ITEM]["cTag"] = f'"c:{{DECK}},{n}"'
-                self.render(slides="1")
+                self.render(pages="1")
         self.assertEqual(len(list(directory.glob("*.pdf"))), 2)
         self.assertEqual(list(directory.glob(".*.tmp")), [])
 
@@ -171,12 +172,24 @@ class SharePointRenderTest(RoutesTestCase):
         status, body = self.render(if_none_match=CTAG)
         self.assertEqual(status, 200, body)
         self.assertTrue(body["unchanged"])
-        self.assertNotIn("slides", body)
+        self.assertNotIn("pages", body)
         self.assertEqual(self.graph.pdf_calls, [])
 
+    def test_documents_and_spreadsheets_render_too(self) -> None:
+        for name, kind in (("Notes.docx", "document"), ("Old.DOC", "document"), ("Budget.xlsx", "spreadsheet"),
+                           ("Data.csv", "spreadsheet"), ("Talk.ppt", "presentation")):
+            self.graph.items[ITEM]["name"] = name
+            status, body = self.render(pages="2")
+            self.assertEqual(status, 200, (name, body))
+            self.assertEqual((body["kind"], body["page_count"], [p["number"] for p in body["pages"]]), (kind, 3, [2]))
+
     def test_refusals(self) -> None:
-        self.graph.items[ITEM]["name"] = "Notes.docx"
-        self.assertEqual(self.render()[0], 400)
+        for name in ("Photo.png", "Notes.txt", "Archive.zip", "README"):
+            self.graph.items[ITEM]["name"] = name
+            status, body = self.render()
+            self.assertEqual(status, 400, (name, body))
+            self.assertIn("convert to PDF", body["error"])
+        self.assertEqual(self.graph.pdf_calls, [])
         self.assertEqual(self.render(item_id=FOLDER)[0], 400)
         self.graph.items[ITEM]["name"] = "New.pptx"
         self.graph.pdf_status = 415

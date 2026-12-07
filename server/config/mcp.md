@@ -87,7 +87,7 @@ Every tool POST /mcp offers. Written by scripts/api_docs.sh from the registered 
 | [`sp_list_remotes`](#sp_list_remotes) | [`GET /api/sp/remotes`](api.md#get-apispremotes) | any key | List remotes |
 | [`sp_pptx_media`](#sp_pptx_media) | [`GET /api/sp/pptx/media`](api.md#get-apisppptxmedia) | any key | Read pictures and fonts from a presentation |
 | [`sp_read_pptx`](#sp_read_pptx) | [`GET /api/sp/pptx`](api.md#get-apisppptx) | any key | Read a presentation |
-| [`sp_render_pptx`](#sp_render_pptx) | [`GET /api/sp/pptx/render`](api.md#get-apisppptxrender) | any key | Render a presentation's slides |
+| [`sp_render`](#sp_render) | [`GET /api/sp/render`](api.md#get-apisprender) | any key | Render a presentation, document or spreadsheet |
 | [`sp_restore_account`](#sp_restore_account) | [`POST /api/admin/sp/accounts/{name}/restore`](api.md#post-apiadminspaccountsnamerestore) | admin keys | Put a deleted Microsoft account back (admin) |
 | [`sp_restore_account_bulk`](#sp_restore_account_bulk) | [`POST /api/bulk/admin/sp/accounts/restore`](api.md#post-apibulkadminspaccountsrestore) | admin keys | Put a deleted Microsoft account back, for many at once (admin) |
 | [`sp_restore_remote`](#sp_restore_remote) | [`POST /api/admin/sp/remotes/{name}/restore`](api.md#post-apiadminspremotesnamerestore) | admin keys | Put a deleted remote back (admin) |
@@ -1485,13 +1485,13 @@ The text on every slide of a .pptx, or with detail=layout everything needed to r
 | `slides` | string | no | at most 2000 characters | With detail=text or layout, read only these slides, comma-separated: id:256 is the slide with that id (stable when slides are moved), a bare number such as 3 is the slide's place in the deck, from 1. Such as 3,id:257. Only their parts are fetched. A slide the deck lacks is refused. Default: every slide. |
 | `target` | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
 
-## sp_render_pptx
+## sp_render
 
-A true picture of a .pptx: Microsoft converts it to a PDF, and the slides come back as PNG images (the default, each width pixels wide, 1280 unless asked) or as that PDF. Fonts, pictures, charts and effects are drawn as PowerPoint draws them, which the text and layout of sp_read_pptx cannot promise. The first call for a file takes up to a minute while Microsoft converts it; the PDF is then kept on the server until the file changes, so asking for other slides is quick. A reply carries at most 4 MB of images: when more was asked for, the first slides are returned with truncated: true and next_slides naming the rest. Slide numbers are the PDF's pages; if Microsoft leaves hidden slides out, page_count is smaller than the deck's slide count and the numbers skip them. Give target, or drive_id, item_id and account from sp_list_items. Use slides=1,2 to look at a few slides, and ask again with next_slides when truncated is true. format=pdf returns the whole deck as one PDF only up to 4 MB; for a larger deck use png with slides. Pass a kept ctag as if_none_match to learn in one call whether the deck changed.
+A true picture of an Office file: Microsoft converts it to a PDF, and its pages come back as PNG images (the default, each width pixels wide, 1280 unless asked) or as that PDF. Works for presentations (.pptx, .ppt, .ppsx, .potx, .odp and the like: one page per slide), documents (.docx, .doc, .odt, .rtf) and spreadsheets (.xlsx, .xls, .ods, .csv: the sheets as Excel would print them, so a wide sheet may span several pages and a print area limits what is drawn). Fonts, pictures, charts and effects are drawn as Office draws them, which the text and layout of sp_read_pptx cannot promise. The first call for a file takes up to a minute while Microsoft converts it; the PDF is then kept on the server until the file changes, so asking for other pages is quick. A reply carries at most 4 MB of images: when more was asked for, the first pages are returned with truncated: true and next_pages naming the rest. Page numbers are the PDF's; if Microsoft leaves a presentation's hidden slides out, page_count is smaller than the deck's slide count and the numbers skip them. Give target, or drive_id, item_id and account from sp_list_items. Use pages=1,2 to look at a few pages (slides, for a deck), and ask again with next_pages when truncated is true. format=pdf returns the whole file as one PDF only up to 4 MB; for a larger one use png with pages. Pass a kept ctag as if_none_match to learn in one call whether the file changed.
 
 |  |  |
 |---|---|
-| Route | [`GET /api/sp/pptx/render`](api.md#get-apisppptxrender) |
+| Route | [`GET /api/sp/render`](api.md#get-apisprender) |
 | Read only | yes |
 | Destructive | no |
 
@@ -1501,10 +1501,10 @@ A true picture of a .pptx: Microsoft converts it to a PDF, and the slides come b
 |---|---|---|---|---|
 | `account` | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
 | `drive_id` | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
-| `format` | string | no | one of `pdf`, `png`; default `png` | png (the default): each requested slide as a PNG image. pdf: the whole presentation as one PDF, when it is at most 4 MB. |
+| `format` | string | no | one of `pdf`, `png`; default `png` | png (the default): each requested page as a PNG image. pdf: the whole file as one PDF, when it is at most 4 MB. |
 | `if_none_match` | string | no | at most 400 characters | A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read. |
 | `item_id` | string | no | at most 200 characters |  |
-| `slides` | string | no | at most 1000 characters | With format=png: which slides, 1-based, comma-separated, ranges allowed: 1,3,5-7. Empty: all of them. Ignored for pdf. |
+| `pages` | string | no | at most 1000 characters | With format=png: which pages (a presentation's slides), 1-based, comma-separated, ranges allowed: 1,3,5-7. Empty: all of them. Ignored for pdf. |
 | `target` | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
 | `width` | integer | no | 200 to 3840; default `1280` | With format=png: the width of each image in pixels, 200 to 3840. Default 1280. |
 
