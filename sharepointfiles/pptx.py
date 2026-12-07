@@ -1,5 +1,6 @@
 """Read slide text from a .pptx in place, using HTTP Range reads instead of a full download."""
 import io
+import posixpath
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -44,7 +45,7 @@ class HttpRangeFile(io.RawIOBase):
 
     def prefetch(self, spans):
         """Fetch these (start, end) byte spans ahead, merging near ones, so later reads
-        inside them cost no request."""
+        inside them cost no request. Earlier prefetches stay, so a read can be staged."""
         merged = []
         for start, end in sorted(spans):
             end = min(end, self.size - 1)
@@ -55,7 +56,7 @@ class HttpRangeFile(io.RawIOBase):
         # A plain requests.get per span: a Session is not promised to be thread-safe.
         with ThreadPoolExecutor(PARALLEL) as pool:
             data = list(pool.map(lambda span: self._get(*span, session=requests), merged))
-        self.windows = [(start, buf) for (start, _), buf in zip(merged, data)]
+        self.windows += [(start, buf) for (start, _), buf in zip(merged, data)]
 
     def readable(self): return True
     def seekable(self): return True
@@ -118,13 +119,77 @@ def paragraphs(root):
     return [text for text, keep in _texts(root) if keep or text.strip()]
 
 
-def slide_texts(g, drive_id, item_id, item=None):
+PRESENTATION = "ppt/presentation.xml"
+PRESENTATION_RELS = "ppt/_rels/presentation.xml.rels"
+R_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
+P_NS = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+
+
+def slide_order(pres, rels):
+    """[(id, part)] in deck order from presentation.xml's sldIdLst. rels: {rId: part}. The id is the
+    sldId's, which stays the same when slides are reordered."""
+    return [(int(s.get("id")), rels[s.get(f"{R_NS}id")]) for s in pres.iter(f"{P_NS}sldId")
+            if s.get(f"{R_NS}id") in rels]
+
+
+def deck_slides(z):
+    """[(id, part)] in deck order, reading only presentation.xml and its rels."""
+    if PRESENTATION not in z.namelist():
+        raise KeyError(PRESENTATION)
+    rels = {}
+    if PRESENTATION_RELS in z.namelist():
+        for rel in ET.fromstring(z.read(PRESENTATION_RELS)):
+            target = rel.get("Target", "")
+            if rel.get("TargetMode") != "External":
+                rels[rel.get("Id")] = target.lstrip("/") if target.startswith("/") else posixpath.normpath(posixpath.join("ppt", target))
+    return slide_order(ET.fromstring(z.read(PRESENTATION)), rels)
+
+
+def parse_slides(text):
+    """The slides= selector: comma-separated entries, "id:256" for a slide id, a bare number for a
+    place in the deck (1 is the first). [("id" | "number", int)]. Raises SPFError when malformed."""
+    from .errors import SPFError
+
+    out = []
+    for entry in (e.strip() for e in text.split(",")):
+        found = re.fullmatch(r"(id:)?(\d+)", entry)
+        if not found:
+            raise SPFError(f"slides must be numbers or id:N entries, comma-separated: {entry or 'an empty entry'} is not one", "bad_slides")
+        out.append(("id" if found.group(1) else "number", int(found.group(2))))
+    return out
+
+
+def pick_slides(deck, only=None):
+    """[(number, id, part)]: the deck's slides (number is the place in the deck from 1), or just
+    those `only` (from parse_slides) names, in deck order. Raises SPFError for one the deck lacks."""
+    from .errors import SPFError
+
+    numbered = [(i, id_, part) for i, (id_, part) in enumerate(deck, 1)]
+    if only is None:
+        return numbered
+    bad = [f"{'id:' if kind == 'id' else ''}{value}" for kind, value in only
+           if not any((id_ if kind == "id" else number) == value for number, id_, _ in numbered)]
+    if bad:
+        raise SPFError(f"No such slide in this deck ({len(numbered)} slides): {', '.join(bad)}", "no_slide")
+    wanted = {(kind, value) for kind, value in only}
+    return [s for s in numbered if ("id", s[1]) in wanted or ("number", s[0]) in wanted]
+
+
+def slide_texts(g, drive_id, item_id, item=None, only=None):
+    """(part name, paragraphs, id) per slide, by part-name order; only (from parse_slides) limits
+    them to those slides. A slide in no sldIdLst has id 0."""
     z, raw, _ = open_deck(g, drive_id, item_id, item)
     with z:
+        prefetch_entries(z, raw, [n for n in (PRESENTATION, PRESENTATION_RELS) if n in z.namelist()])
+        deck = deck_slides(z)
+        ids = {part: id_ for id_, part in deck}
         names = slide_names(z)
+        if only is not None:
+            keep = {part for _, _, part in pick_slides(deck, only)}
+            names = [n for n in names if n in keep]
         prefetch_entries(z, raw, names)
         for n in names:
-            yield n, paragraphs(ET.fromstring(z.read(n)))
+            yield n, paragraphs(ET.fromstring(z.read(n))), ids.get(n, 0)
 
 
 def read_parts(g, drive_id, item_id, parts, max_bytes, item=None):

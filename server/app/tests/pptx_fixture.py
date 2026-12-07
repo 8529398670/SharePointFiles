@@ -122,7 +122,7 @@ CONTENT_TYPES = ('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlforma
                  '</Types>')
 
 
-def build() -> bytes:
+def build(title: str = "Quarterly results") -> bytes:
     parts = {
         "[Content_Types].xml": CONTENT_TYPES,
         "_rels/.rels": rels(("rId1", "officeDocument", "ppt/presentation.xml")),
@@ -137,7 +137,7 @@ def build() -> bytes:
             ("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"), ("rId2", "theme", "../theme/theme1.xml")),
         "ppt/slideLayouts/slideLayout1.xml": LAYOUT,
         "ppt/slideLayouts/_rels/slideLayout1.xml.rels": rels(("rId1", "slideMaster", "../slideMasters/slideMaster1.xml")),
-        "ppt/slides/slide1.xml": SLIDE1,
+        "ppt/slides/slide1.xml": SLIDE1.replace("Quarterly results", title),
         "ppt/slides/_rels/slide1.xml.rels": rels(
             ("rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"), ("rId2", "notesSlide", "../notesSlides/notesSlide1.xml")),
         "ppt/notesSlides/notesSlide1.xml": NOTES,

@@ -2,7 +2,11 @@
 embedded fonts, and per slide its layout, background, notes and every shape's place, fill,
 line and text, with fonts and colors resolved through placeholders, layouts, masters and the
 theme. Only the XML parts are fetched (slides, layouts, masters, themes, notes, presentation.xml
-and their rels), never media bytes: a picture names its part, for read_parts to fetch.
+and their rels), never media bytes: a picture names its part, for read_parts to fetch. With a
+slide filter only those slides' parts and the layouts, masters and themes they use are fetched.
+
+Change detection costs no reads: slide_hash and theme_hash are over the zip directory's CRC and
+size of the parts a slide (or the deck's look) is made of, and a picture's hash is its part's.
 
     from sharepointfiles.pptx_layout import deck_layout
     layout = deck_layout(graph, drive_id, item_id)
@@ -10,11 +14,13 @@ and their rels), never media bytes: a picture names its part, for read_parts to 
 Positions are EMU (914400 per inch) and also px on a slide drawn 1920 px wide.
 """
 import colorsys
+import hashlib
 import posixpath
 import re
 import xml.etree.ElementTree as ET
 
-from .pptx import open_deck, paragraphs, prefetch_entries
+from .geometry import outline
+from .pptx import PRESENTATION, PRESENTATION_RELS, open_deck, paragraphs, pick_slides, prefetch_entries, slide_order
 
 NS = {
     "a": "http://schemas.openxmlformats.org/drawingml/2006/main",
@@ -95,6 +101,59 @@ class Package:
 
     def size(self, part):
         return self.z.getinfo(part).file_size if part in self.names else 0
+
+    def stamp(self, part):
+        """crc32-size of a part as the zip directory has them (hex, bytes), or "" if it is not there."""
+        if part not in self.names:
+            return ""
+        info = self.z.getinfo(part)
+        return f"{info.CRC:08x}-{info.file_size}"
+
+
+# Relationships a hash does not follow: the slide's own chain is added by name, and a master's
+# rels list every layout of the deck.
+NOT_EMBEDDED = {"slideLayout", "slideMaster", "slide", "notesSlide", "notesMaster", "hyperlink"}
+
+
+def _linked(pkg, part):
+    """part's rels file and every part it embeds (pictures, charts, themes...), one level."""
+    found = {rels_of(part)} if part else set()
+    if part:
+        found |= {t for t, kind, external in pkg.rels(part).values() if not external and kind not in NOT_EMBEDDED}
+    return found
+
+
+def _digest(pkg, parts):
+    h = hashlib.sha256()
+    for name in sorted(p for p in parts if p in pkg.names):
+        info = pkg.z.getinfo(name)
+        h.update(f"{name}\0{info.CRC:08x}\0{info.file_size}\n".encode())
+    return h.hexdigest()[:16]
+
+
+def slide_hash(pkg, part):
+    """16 hex chars that change when a slide looks different: sha256 over the sorted (part name,
+    CRC, size) from the zip directory of the slide, its slideLayout, slideMaster and theme, its
+    notesSlide, the rels files of all of them, and every internal part those rels embed (pictures,
+    charts, workbooks, media; one level). Needs only the rels files read, not the slide's XML."""
+    layout = pkg.related(part, "slideLayout")
+    master = pkg.related(layout, "slideMaster") if layout else None
+    notes = pkg.related(part, "notesSlide")
+    parts = {part, layout, master, pkg.related(master, "theme") if master else None, notes}
+    for p in (part, layout, master, notes):
+        parts |= _linked(pkg, p)
+    return _digest(pkg, parts - {None})
+
+
+def theme_hash(pkg):
+    """Like slide_hash for the deck's look: presentation.xml and its rels, every slide master and
+    notes master with their rels, themes and pictures, and the embedded fonts."""
+    rels = pkg.rels(PRESENTATION)
+    parts = {PRESENTATION, PRESENTATION_RELS}
+    for target, kind, external in rels.values():
+        if not external and kind in ("slideMaster", "notesMaster", "theme", "font"):
+            parts |= {target} | _linked(pkg, target)
+    return _digest(pkg, parts)
 
 
 # --- colors ---------------------------------------------------------------------------------
@@ -198,7 +257,7 @@ def fill_of(el, colors, pkg, part):
             blip = c.find(q("a:blip"))
             rid = blip.get(q("r:embed")) if blip is not None else None
             target = pkg.rels(part).get(rid, (None,))[0] if rid else None
-            return {"type": "picture", **({"image_part": target} if target else {})}
+            return {"type": "picture", **({"image_part": target, **({"hash": pkg.stamp(target)} if target in pkg.names else {})} if target else {})}
         if name == "pattFill":
             return {"type": "pattern", "color": colors.hex(c.find(q("a:fgClr"))),
                     "background": colors.hex(c.find(q("a:bgClr")))}
@@ -410,7 +469,7 @@ class Builder:
                 "width_px": round(w * s, 2), "height_px": round(h * s, 2)}
 
     # One slide's context: its part, layout and master, colors and fonts.
-    def slide(self, number, part):
+    def slide(self, number, part, slide_id=0):
         pkg = self.pkg
         slide = Part(pkg, part)
         layout = Part(pkg, pkg.related(part, "slideLayout") or "")
@@ -426,7 +485,7 @@ class Builder:
                 clr_map = dict(ovr.attrib)
         ctx = {"slide": slide, "layout": layout, "master": master, "colors": Colors(theme_colors, clr_map),
                "fonts": fonts}
-        out = {"number": number, "part": part,
+        out = {"number": number, "id": slide_id, "part": part, "hash": slide_hash(pkg, part),
                "layout": layout.root.find(q("p:cSld")).get("name", "") if layout.root is not None else "",
                "hidden": slide.root.get("show") in ("0", "false"), "paragraphs": paragraphs(slide.root)}
         bg = self.background(ctx)
@@ -535,11 +594,13 @@ class Builder:
             line = line_of(sp_pr, style, colors)
             if line:
                 out["line"] = line
-            geom = sp_pr.find(q("a:prstGeom")) if sp_pr is not None else None
+            geom = next((g for pr in [sp_pr] + [p.find(q("p:spPr")) for p in parents] if pr is not None
+                         for g in (pr.find(q("a:prstGeom")), pr.find(q("a:custGeom"))) if g is not None), None)
             if geom is not None:
-                out["geometry"] = geom.get("prst", "")
-            elif sp_pr is not None and sp_pr.find(q("a:custGeom")) is not None:
-                out["geometry"] = "custom"
+                out["geometry"] = geom.get("prst", "") if local(geom) == "prstGeom" else "custom"
+                shape = outline(geom, out["box"]["width"], out["box"]["height"], self.scale)
+                if shape:
+                    out.update(shape)
 
         if name == "grpSp":
             out["kind"] = "group"
@@ -621,6 +682,8 @@ class Builder:
             out["image_part"] = target
             out["content_type"] = self.pkg.content_type(target)
             out["size"] = self.pkg.size(target)
+            if target in self.pkg.names:
+                out["hash"] = self.pkg.stamp(target)
         elif target:
             out["image_url"] = target
         src = blip_fill.find(q("a:srcRect")) if blip_fill is not None else None
@@ -657,20 +720,44 @@ class Builder:
         return out
 
 
-def layout_from_zip(z, raw=None):
-    """The whole layout of an open .pptx zip. raw, the HttpRangeFile under it, gets every XML part
-    prefetched in as few requests as merging allows."""
-    if raw is not None:
-        prefetch_entries(z, raw, [n for n in z.namelist() if XML_PART.fullmatch(n)])
+LATER_PARTS = re.compile(r"ppt/(slideMasters|notesMasters|theme)/(_rels/)?[^/]+\.(xml|rels)")
+MASTER_RELS = re.compile(r"ppt/(slideMasters|notesMasters)/_rels/[^/]+\.rels")
+
+
+def _open(z, raw, only, staged):
+    """(Package, picked [(number, id, part)], fetch). Unless staged, every XML part is prefetched at
+    once, in as few requests as merging allows; staged, only presentation.xml and its rels are, and
+    the caller fetches the rest as it learns what it needs."""
+    known = set(z.namelist())
+
+    def fetch(names):
+        if raw is not None:
+            prefetch_entries(z, raw, [n for n in dict.fromkeys(names) if n in known])
+
+    fetch(["[Content_Types].xml", PRESENTATION, PRESENTATION_RELS] if staged else [n for n in z.namelist() if XML_PART.fullmatch(n)])
     pkg = Package(z)
-    pres = pkg.xml("ppt/presentation.xml")
+    pres = pkg.xml(PRESENTATION)
     if pres is None:
-        raise KeyError("ppt/presentation.xml")
+        raise KeyError(PRESENTATION)
+    rels = {rid: t for rid, (t, _, external) in pkg.rels(PRESENTATION).items() if not external}
+    return pkg, pick_slides(slide_order(pres, rels), only), fetch
+
+
+def layout_from_zip(z, raw=None, only=None):
+    """The whole layout of an open .pptx zip. raw, the HttpRangeFile under it, gets the XML parts
+    prefetched: all in as few requests as merging allows, or with only (from pptx.parse_slides)
+    just those slides' and what they use. Each slide has its place in the deck as number."""
+    pkg, picked, fetch = _open(z, raw, only, only is not None)
+    pres = pkg.xml(PRESENTATION)
+    if only is not None:
+        fetch(p for _, _, part in picked for p in (part, rels_of(part)))
+        used = [pkg.related(part, kind) for _, _, part in picked for kind in ("slideLayout", "notesSlide")]
+        fetch(p for u in used if u for p in (u, rels_of(u)))
+        fetch(n for n in z.namelist() if LATER_PARTS.fullmatch(n))
     sz = pres.find(q("p:sldSz"))
     cx, cy = (int(sz.get("cx")), int(sz.get("cy"))) if sz is not None else (12192000, 6858000)
     b = Builder(pkg, cx)
-    pres_rels = pkg.rels("ppt/presentation.xml")
-    slides = [pres_rels[s.get(q("r:id"))][0] for s in pres.iter(q("p:sldId")) if s.get(q("r:id")) in pres_rels]
+    pres_rels = pkg.rels(PRESENTATION)
     first_master = next((t for t, k, _ in pres_rels.values() if k == "slideMaster"), None)
     colors, fonts = theme_info(pkg.xml(pkg.related(first_master, "theme") or "") if first_master else None)
     embedded = []
@@ -685,12 +772,47 @@ def layout_from_zip(z, raw=None):
     return {
         "slide_size": {"width": cx, "height": cy, "width_px": WIDTH_PX, "height_px": round(cy * b.scale, 2)},
         "theme": {"fonts": fonts, "colors": colors},
+        "theme_hash": theme_hash(pkg),
         "embedded_fonts": embedded,
-        "slides": [b.slide(i, part) for i, part in enumerate(slides, 1) if pkg.xml(part) is not None],
+        "slides": [b.slide(number, part, id_) for number, id_, part in picked if pkg.xml(part) is not None],
     }
 
 
-def deck_layout(g, drive_id, item_id, item=None):
+def title_of(root):
+    """The text of a slide's title or ctrTitle placeholder, or ""."""
+    for sp in root.iter(q("p:sp")):
+        ph = _ph(sp)
+        if ph is not None and ph.get("type") in ("title", "ctrTitle"):
+            return " ".join(paragraphs(sp)).strip()
+    return ""
+
+
+def index_from_zip(z, raw=None):
+    """The small picture of a deck: per slide its place in the deck (number), id, part, title, hash
+    and hidden, and the deck's slide_size and theme_hash. Fetches presentation.xml, every slide's
+    XML and the rels files the hashes need; no layouts, masters, themes or media."""
+    pkg, picked, fetch = _open(z, raw, None, True)
+    fetch(p for _, _, part in picked for p in (part, rels_of(part)))
+    used = [pkg.related(part, kind) for _, _, part in picked for kind in ("slideLayout", "notesSlide")]
+    fetch([rels_of(u) for u in used if u] + [n for n in z.namelist() if MASTER_RELS.fullmatch(n)])
+    sz = pkg.xml(PRESENTATION).find(q("p:sldSz"))
+    cx, cy = (int(sz.get("cx")), int(sz.get("cy"))) if sz is not None else (12192000, 6858000)
+    return {
+        "slide_size": {"width": cx, "height": cy, "width_px": WIDTH_PX, "height_px": round(cy * WIDTH_PX / cx, 2) if cx else 0},
+        "theme_hash": theme_hash(pkg),
+        "slides": [{"number": number, "id": id_, "part": part, "title": title_of(root), "hash": slide_hash(pkg, part),
+                    "hidden": root.get("show") in ("0", "false")}
+                   for number, id_, part in picked if (root := pkg.xml(part)) is not None],
+    }
+
+
+def deck_layout(g, drive_id, item_id, item=None, only=None):
     z, raw, _ = open_deck(g, drive_id, item_id, item)
     with z:
-        return layout_from_zip(z, raw)
+        return layout_from_zip(z, raw, only)
+
+
+def deck_index(g, drive_id, item_id, item=None):
+    z, raw, _ = open_deck(g, drive_id, item_id, item)
+    with z:
+        return index_from_zip(z, raw)

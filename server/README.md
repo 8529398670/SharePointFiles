@@ -54,11 +54,18 @@ curl -H "Authorization: Bearer $KEY" -G "https://<host>/api/sp/pptx" --data-urle
 
 Agents: `claude mcp add --scope user --transport http sharepoint https://<host>/mcp --header "Authorization: Bearer $KEY"`
 gives the `sp_list_items`, `sp_read_pptx`, `sp_get_item`, `sp_download_url`, `sp_pptx_media`,
-`sp_list_remotes`, `sp_list_accounts` and `sp_list_libraries` tools (and the admin ones to an admin key).
-`sp_read_pptx` with `detail=layout` gives everything needed to redraw a deck (theme, fonts, colors,
-positions, tables, backgrounds), `sp_pptx_media` the pictures and embedded fonts it names, and
-`sp_download_url` a short-lived pre-authenticated address for the whole file. Keep a reply's `ctag`
-and pass it back as `if_none_match` to learn in one call whether a file changed.
+`sp_render_pptx`, `sp_list_remotes`, `sp_list_accounts` and `sp_list_libraries` tools (and the admin
+ones to an admin key). `sp_read_pptx` with `detail=layout` gives everything needed to redraw a deck
+(theme, fonts, colors, positions, tables, backgrounds, and each shape's exact outline as an SVG path
+with its adjust values), `sp_pptx_media` the pictures and embedded fonts it names (`fonts=ttf` unpacks
+PowerPoint's compressed EOT fonts to plain TrueType), `sp_render_pptx` Microsoft's own rendering as
+PNGs or a PDF, and `sp_download_url` a short-lived pre-authenticated address for the whole file. Keep a
+reply's `ctag` and pass it back as `if_none_match` to learn in one call whether a file changed.
+
+To follow a deck that changes, ask `sp_read_pptx` with `detail=index` first: a small reply with each
+slide's stable `id`, title and `hash`. Compare the hashes with the last ones kept and fetch only the
+changed slides with `slides=id:258,id:261`; a changed `theme_hash` means every slide's look changed.
+Pictures carry a `hash` too, so one already fetched need not be fetched again.
 Every route is in `config/api.md`, and every tool is in `config/mcp.md`.
 
 Limits worth knowing:

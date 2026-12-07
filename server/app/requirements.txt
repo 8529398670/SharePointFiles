@@ -15,6 +15,9 @@ PyYAML==6.0.3
 PyNaCl==1.6.2
 bcrypt==5.0.0
 msgspec==0.22.0
+# pypdfium2 rasterises the PDF Microsoft converts a presentation to (routes/sp_render.py);
+# its wheels bundle PDFium, so it needs no system library.
+pypdfium2==5.15.2
 # The sharepointfiles package (the repo root, one folder up) is not installed
 # from here: app/sp/__init__.py puts it on the path, and the Dockerfile copies
 # it in. These are what it needs; all ship pure-Python or musllinux wheels.

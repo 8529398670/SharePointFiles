@@ -1781,6 +1781,7 @@ Bring back a file you deleted, while it is still in the bin and your storage quo
 | GET | [`/api/sp/libraries`](#get-apisplibraries) | List a site's libraries | browser session or API key, anyone signed in |
 | GET | [`/api/sp/pptx`](#get-apisppptx) | Read a presentation | browser session or API key, anyone signed in |
 | GET | [`/api/sp/pptx/media`](#get-apisppptxmedia) | Read pictures and fonts from a presentation | browser session or API key, anyone signed in |
+| GET | [`/api/sp/pptx/render`](#get-apisppptxrender) | Render a presentation's slides | browser session or API key, anyone signed in |
 | GET | [`/api/sp/remotes`](#get-apispremotes) | List remotes | browser session or API key, anyone signed in |
 
 ### POST /api/admin/sp/accounts/{name}/check
@@ -2380,7 +2381,7 @@ The document libraries of one SharePoint site.
 
 Read a presentation
 
-The text on every slide of a .pptx, or with detail=layout everything needed to redraw it: slide size, theme fonts and colors, embedded fonts, and per slide its layout, background, notes and shapes in z-order with positions, fills, lines, text runs (fonts, sizes, colors, superscript), tables (every cell kept) and pictures. Read in place with HTTP range requests: only the XML parts are fetched, never media or the whole file.
+The text on every slide of a .pptx, or with detail=layout everything needed to redraw it: slide size, theme fonts and colors, embedded fonts, and per slide its layout, background, notes and shapes in z-order with positions, fills, lines, text runs (fonts, sizes, colors, superscript), tables (every cell kept) and pictures. Read in place with HTTP range requests: only the XML parts are fetched, never media or the whole file. Every slide has a stable id; detail=index lists each slide's id, title and hash cheaply, and slides= limits text or layout to some slides.
 
 |  |  |
 |---|---|
@@ -2396,7 +2397,8 @@ The text on every slide of a .pptx, or with detail=layout everything needed to r
 | `drive_id` | query | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
 | `item_id` | query | string | no | at most 200 characters |  |
 | `account` | query | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
-| `detail` | query | string | no | one of `text`, `layout`; default `text` | text (the default): each slide's paragraphs. layout: also the slide size, theme, embedded fonts, and per slide its layout, background, notes and every shape's position, fill, line, text runs with resolved fonts and colors, tables and pictures. |
+| `detail` | query | string | no | one of `text`, `layout`, `index`; default `text` | text (the default): each slide's paragraphs. layout: also the slide size, theme, embedded fonts, and per slide its layout, background, notes and every shape's position, fill, line, text runs with resolved fonts and colors, tables and pictures. index: only each slide's number, id, part, title, hash and hidden, plus slide_size and theme_hash: small, and the way to see what changed. |
+| `slides` | query | string | no | at most 2000 characters | With detail=text or layout, read only these slides, comma-separated: id:256 is the slide with that id (stable when slides are moved), a bare number such as 3 is the slide's place in the deck, from 1. Such as 3,id:257. Only their parts are fetched. A slide the deck lacks is refused. Default: every slide. |
 | `if_none_match` | query | string | no | at most 400 characters | A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read. |
 
 **Reply 200**: Success
@@ -2415,6 +2417,7 @@ The text on every slide of a .pptx, or with detail=layout everything needed to r
 | `slide_size` | [`PptxSlideSize`](#pptxslidesize) | no |  |  |
 | `slides` | array of [`Slide`](#slide) | no |  |  |
 | `theme` | [`PptxTheme`](#pptxtheme) | no |  | The first slide master's theme. |
+| `theme_hash` | string | no |  | With detail=layout or index, 16 hex characters that change when the deck's look does: presentation.xml, its masters, themes and embedded fonts. |
 | `unchanged` | boolean | no |  | True when if_none_match was the current ctag; then no slides are read or sent. |
 | `web_url` | string | yes |  |  |
 
@@ -2422,7 +2425,7 @@ The text on every slide of a .pptx, or with detail=layout everything needed to r
 
 Read pictures and fonts from a presentation
 
-The bytes of some parts of a .pptx (pictures, embedded fonts), base64 in the reply, read in place with HTTP range requests: only those zip entries are fetched. At most 4 MB together per call; more is refused, saying each part's size.
+The bytes of some parts of a .pptx (pictures, embedded fonts), base64 in the reply, read in place with HTTP range requests: only those zip entries are fetched. At most 4 MB together per call; more is refused, saying each part's size. With fonts=ttf, embedded fonts come back as plain TrueType.
 
 |  |  |
 |---|---|
@@ -2439,6 +2442,7 @@ The bytes of some parts of a .pptx (pictures, embedded fonts), base64 in the rep
 | `item_id` | query | string | no | at most 200 characters |  |
 | `account` | query | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
 | `parts` | query | string | no | at most 4000 characters | Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout names them: ppt/media/image3.png,ppt/fonts/font1.fntdata. At most 50, and 4 MB together. |
+| `fonts` | query | string | no | one of `raw`, `ttf`; default `raw` | raw (the default): font parts as stored, usually compressed Embedded OpenType that browsers cannot load. ttf: each font part unpacked to a plain TrueType font (font/ttf) a browser's @font-face or any OS can use. |
 
 **Reply 200**: Success
 
@@ -2449,6 +2453,52 @@ The bytes of some parts of a .pptx (pictures, embedded fonts), base64 in the rep
 | `name` | string | yes |  |  |
 | `parts` | array of [`PptxMediaPart`](#pptxmediapart) | yes |  |  |
 | `total_bytes` | integer | yes |  |  |
+
+### GET /api/sp/pptx/render
+
+Render a presentation's slides
+
+A true picture of a .pptx: Microsoft converts it to a PDF, and the slides come back as PNG images (the default, each width pixels wide, 1280 unless asked) or as that PDF. Fonts, pictures, charts and effects are drawn as PowerPoint draws them, which the text and layout of sp_read_pptx cannot promise. The first call for a file takes up to a minute while Microsoft converts it; the PDF is then kept on the server until the file changes, so asking for other slides is quick. A reply carries at most 4 MB of images: when more was asked for, the first slides are returned with truncated: true and next_slides naming the rest. Slide numbers are the PDF's pages; if Microsoft leaves hidden slides out, page_count is smaller than the deck's slide count and the numbers skip them.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, anyone signed in |
+| MCP tool | [`sp_render_pptx`](mcp.md#sp_render_pptx) |
+| Errors | 400, 401, 404, 409, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `target` | query | string | no | at most 4000 characters | What to read: me (an account's OneDrive), a remote's name, remote:path/in/it, or an https:// SharePoint or OneDrive address -- a file or folder's own address, a Doc.aspx link, or a sharing link. This server's own /api/sp/pptx?drive_id=...&item_id=... link works too. Or leave target out and give drive_id and item_id. |
+| `drive_id` | query | string | no | at most 200 characters | With item_id, instead of target: from sp_list_items or sp_get_item. |
+| `item_id` | query | string | no | at most 200 characters |  |
+| `account` | query | string | no | at most 40 characters | The Microsoft account to read with. Default: the remote's own, or for an address the first account that can open it, or the default account. |
+| `format` | query | string | no | one of `pdf`, `png`; default `png` | png (the default): each requested slide as a PNG image. pdf: the whole presentation as one PDF, when it is at most 4 MB. |
+| `slides` | query | string | no | at most 1000 characters | With format=png: which slides, 1-based, comma-separated, ranges allowed: 1,3,5-7. Empty: all of them. Ignored for pdf. |
+| `width` | query | integer | no | 200 to 3840; default `1280` | With format=png: the width of each image in pixels, 200 to 3840. Default 1280. |
+| `if_none_match` | query | string | no | at most 400 characters | A ctag kept from an earlier reply. When the file's ctag is still this one, the reply is just its metadata and unchanged: true, and nothing else is read. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `account` | string | yes |  |  |
+| `ctag` | string | yes |  | Changes whenever the content changes: pass it back as if_none_match. |
+| `drive_id` | string | yes |  |  |
+| `etag` | string | yes |  |  |
+| `format` | string | no |  | pdf or png, as asked. |
+| `item_id` | string | yes |  |  |
+| `modified` | string (date-time) or null | yes |  |  |
+| `name` | string | yes |  |  |
+| `next_slides` | array of integer | no |  | When truncated: the slides not returned, to ask for in the next call. |
+| `page_count` | integer | no |  | Slides in the presentation. |
+| `pdf_base64` | string | no |  | With format=pdf: the PDF, base64. |
+| `pdf_size` | integer | no |  | With format=pdf: bytes of the PDF. |
+| `size` | integer | yes |  | Bytes of the .pptx. |
+| `slides` | array of [`PptxRenderedSlide`](#pptxrenderedslide) | no |  | With format=png: the images, in the order asked. |
+| `truncated` | boolean | no |  | True when the images would have passed 4 MB together: only the first ones are here, and next_slides names the rest. |
+| `unchanged` | boolean | no |  | True when if_none_match was the current ctag; then nothing is converted or sent. |
 
 ### GET /api/sp/remotes
 
@@ -4916,6 +4966,7 @@ One of these:
 | `angle` | number | no |  | A linear gradient's angle in degrees. |
 | `background` | string or null | no |  | A pattern's background color. |
 | `color` | string or null | no |  | #RRGGBB, scheme colors resolved through the theme; null when it could not be. |
+| `hash` | string | no |  | The picture's crc32 and byte size from the zip's directory, such as 1a2b3c4d-52114: equal hashes are the same picture. |
 | `image_part` | string | no |  | A picture fill's part in the zip: fetch it with sp_pptx_media. |
 | `source` | string | no |  | A background's: slide, layout or master, whichever set it. |
 | `stops` | array of [`PptxGradientStop`](#pptxgradientstop) | no |  |  |
@@ -4952,6 +5003,8 @@ One of these:
 |---|---|---|---|---|
 | `content_type` | string | yes |  |  |
 | `data_base64` | string | yes |  | The part's bytes, base64. |
+| `decode_error` | string | no |  | With fonts=ttf, why this font part could not be unpacked; the part is then sent as stored. |
+| `decoded_from` | string | no |  | With fonts=ttf, what the part was before: eot, eot-mtx (compressed), odttf (obfuscated) or ttf (already plain). |
 | `part` | string | yes |  |  |
 | `size` | integer | yes |  | Bytes. |
 
@@ -4968,6 +5021,16 @@ One of these:
 | `space_after` | [`PptxSpacing`](#pptxspacing) | no |  |  |
 | `space_before` | [`PptxSpacing`](#pptxspacing) | no |  |  |
 | `text` | string | yes |  |  |
+
+### PptxRenderedSlide
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `data_base64` | string | yes |  | The PNG, base64. |
+| `height` | integer | yes |  | Pixels. |
+| `number` | integer | yes |  | The slide's 1-based position in the deck. |
+| `size` | integer | yes |  | Bytes of the PNG. |
+| `width` | integer | yes |  | Pixels. |
 
 ### PptxRun
 
@@ -4992,6 +5055,7 @@ One of these:
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
+| `adjust` | map of number | no |  | The shape's own adjust values (a:avLst), such as roundRect's adj (corner radius, 100000 = the shorter side) or a callout's adj1 and adj2 (its tail's tip). Presets not given here use their defaults; path_svg already applies both. |
 | `alt_text` | string | no |  |  |
 | `box` | [`PptxBox`](#pptxbox) | yes |  |  |
 | `chart_part` | string | no |  |  |
@@ -5003,6 +5067,7 @@ One of these:
 | `flip_v` | boolean | no |  |  |
 | `geometry` | string | no |  | Preset shape such as rect, roundRect, ellipse; or custom. |
 | `graphic_type` | string | no |  | What another graphic frame holds, such as diagram (SmartArt). |
+| `hash` | string | no |  | The picture's crc32 and byte size, such as 1a2b3c4d-52114: equal hashes are the same picture. |
 | `id` | integer | yes |  |  |
 | `image_part` | string | no |  | A picture's part in the zip, such as ppt/media/image3.png: fetch it with sp_pptx_media. |
 | `image_url` | string | no |  | A linked (not embedded) picture's address. |
@@ -5010,11 +5075,22 @@ One of these:
 | `line` | [`PptxLine`](#pptxline) | no |  |  |
 | `name` | string | yes |  |  |
 | `paragraphs` | array of [`PptxParagraph`](#pptxparagraph) | no |  |  |
+| `path_svg` | string | no |  | The exact outline as SVG path data, from the ECMA-376 preset definition or the shape's custom geometry with its adjust values. In px in the shape's own box: origin at the box's top-left, before rotation and flips, which apply about the box's centre. |
+| `paths` | array of [`PptxShapePath`](#pptxshapepath) | no |  | path_svg split into its parts, given only when some part is unfilled, unstroked, or shaded lighter or darker (a can's lid, a cube's sides). |
 | `placeholder` | string | no |  | Its placeholder type (title, body, ctrTitle, subTitle, dt, ftr, sldNum...), when it is one. |
 | `rotation` | number | no |  | Degrees clockwise. |
 | `size` | integer | no |  | A picture's bytes. |
 | `table` | [`PptxTable`](#pptxtable) | no |  |  |
 | `text_frame` | [`PptxTextFrame`](#pptxtextframe) | no |  |  |
+| `text_rect` | [`PptxTextRect`](#pptxtextrect) | no |  |  |
+
+### PptxShapePath
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `d` | string | yes |  | SVG path data, in px in the shape's own box. |
+| `fill` | string | yes |  | norm (the shape's fill), none (outline only), or lighten, lightenLess, darken, darkenLess: the fill made lighter or darker, as on a can's lid or a cube's sides. |
+| `stroke` | boolean | yes |  | False when this part is filled but has no outline. |
 
 ### PptxSlideSize
 
@@ -5068,6 +5144,15 @@ One of these:
 | `insets` | array of integer | yes |  | Left, top, right, bottom margins in EMU. |
 | `vertical` | string | no |  | Text direction when not horizontal, such as vert270. |
 | `wrap` | boolean | yes |  |  |
+
+### PptxTextRect
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `bottom` | number | yes |  |  |
+| `left` | number | yes |  |  |
+| `right` | number | yes |  |  |
+| `top` | number | yes |  |  |
 
 ### PptxTheme
 
@@ -5197,13 +5282,16 @@ One of these:
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `background` | [`PptxFill`](#pptxfill) | no |  |  |
+| `hash` | string | no |  | With detail=layout or index, 16 hex characters that change when the slide's XML, layout, master, theme, notes or any picture, chart or media it uses changes (from the zip's directory, so free). Keep it and compare next time to know which slides to read again. |
 | `hidden` | boolean | no |  |  |
+| `id` | integer | yes |  | The slide's id from presentation.xml: it stays the same when slides are moved or renumbered (0 for a slide the deck does not list). Use it as slides=id:N. |
 | `layout` | string | no |  | Its slide layout's name. |
 | `notes` | string | no |  | The speaker notes' text. |
-| `number` | integer | yes |  | With detail=text, the number in its part's name; with detail=layout, its place in the deck, from 1. |
-| `paragraphs` | array of string | yes |  | The slide's text, one paragraph each, empty ones left out; a table gives one entry per cell, empty cells kept as "". |
+| `number` | integer | yes |  | With detail=text, the number in its part's name; with detail=layout or index, its place in the deck, from 1. |
+| `paragraphs` | array of string | no |  | The slide's text, one paragraph each, empty ones left out; a table gives one entry per cell, empty cells kept as "". |
 | `part` | string | no |  | Its part in the zip, such as ppt/slides/slide3.xml. |
 | `shapes` | array of [`PptxShape`](#pptxshape) | no |  |  |
+| `title` | string | no |  | With detail=index, the text of its title placeholder, or empty. |
 
 ### Theme
 

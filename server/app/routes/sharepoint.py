@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import mimetypes
 import re
+import struct
 import xml.etree.ElementTree as ET
 import zipfile
 from typing import Annotated, Any, ClassVar, Literal
@@ -19,9 +20,10 @@ from typing import Annotated, Any, ClassVar, Literal
 import msgspec
 from msgspec import UNSET, Meta, UnsetType
 import app.sp  # noqa: F401  (first: puts the sharepointfiles package on the path)
+from sharepointfiles import eot
 from sharepointfiles.errors import SPFError
-from sharepointfiles.pptx import read_parts, slide_texts
-from sharepointfiles.pptx_layout import deck_layout
+from sharepointfiles.pptx import parse_slides, read_parts, slide_texts
+from sharepointfiles.pptx_layout import deck_index, deck_layout
 from starlette.requests import Request
 
 from app.apidocs import QUERY, Reply, route
@@ -331,7 +333,8 @@ class ReadPptx(RequestType):
     drive_id: DriveID = ""
     item_id: ItemID = ""
     account: AccountName = ""
-    detail: Annotated[Literal["text", "layout"], QUERY, Meta(description="text (the default): each slide's paragraphs. layout: also the slide size, theme, embedded fonts, and per slide its layout, background, notes and every shape's position, fill, line, text runs with resolved fonts and colors, tables and pictures.")] = "text"  # type: ignore[assignment]
+    detail: Annotated[Literal["text", "layout", "index"], QUERY, Meta(description="text (the default): each slide's paragraphs. layout: also the slide size, theme, embedded fonts, and per slide its layout, background, notes and every shape's position, fill, line, text runs with resolved fonts and colors, tables and pictures. index: only each slide's number, id, part, title, hash and hidden, plus slide_size and theme_hash: small, and the way to see what changed.")] = "text"  # type: ignore[assignment]
+    slides: Annotated[str, QUERY, Meta(max_length=2000, description="With detail=text or layout, read only these slides, comma-separated: id:256 is the slide with that id (stable when slides are moved), a bare number such as 3 is the slide's place in the deck, from 1. Such as 3,id:257. Only their parts are fetched. A slide the deck lacks is refused. Default: every slide.", extra={"error": "slides must be at most 2000 characters"})] = ""
     if_none_match: IfNoneMatch = ""
 
 
@@ -367,6 +370,7 @@ class Fill(Reply, omit_defaults=True):
     stops: list[GradientStop] | UnsetType = UNSET
     angle: Annotated[float, Meta(description="A linear gradient's angle in degrees.")] | UnsetType = UNSET
     image_part: Annotated[str, Meta(description="A picture fill's part in the zip: fetch it with sp_pptx_media.")] | UnsetType = UNSET
+    hash: Annotated[str, Meta(description="The picture's crc32 and byte size from the zip's directory, such as 1a2b3c4d-52114: equal hashes are the same picture.")] | UnsetType = UNSET
     background: Annotated[str | None, Meta(description="A pattern's background color.")] | UnsetType = UNSET
     theme_style: Annotated[int, Meta(description="A background from the theme's fill styles: its index.")] | UnsetType = UNSET
     source: Annotated[str, Meta(description="A background's: slide, layout or master, whichever set it.")] | UnsetType = UNSET
@@ -472,6 +476,23 @@ class Crop(Reply):
     bottom: float
 
 
+class ShapePath(Reply):
+    api_name: ClassVar[str] = "PptxShapePath"
+    api_doc: ClassVar[str] = "One part of a shape's outline, given separately when parts are drawn differently."
+    d: Annotated[str, Meta(description="SVG path data, in px in the shape's own box.")]
+    fill: Annotated[str, Meta(description="norm (the shape's fill), none (outline only), or lighten, lightenLess, darken, darkenLess: the fill made lighter or darker, as on a can's lid or a cube's sides.")]
+    stroke: Annotated[bool, Meta(description="False when this part is filled but has no outline.")]
+
+
+class TextRect(Reply):
+    api_name: ClassVar[str] = "PptxTextRect"
+    api_doc: ClassVar[str] = "Where a shape's text goes inside its box, in px from the box's top-left (before the text frame's insets)."
+    left: float
+    top: float
+    right: float
+    bottom: float
+
+
 class Shape(Reply, omit_defaults=True):
     api_name: ClassVar[str] = "PptxShape"
     api_doc: ClassVar[str] = "One thing on a slide. Shapes are listed back to front (z-order)."
@@ -482,6 +503,10 @@ class Shape(Reply, omit_defaults=True):
     alt_text: str | UnsetType = UNSET
     placeholder: Annotated[str, Meta(description="Its placeholder type (title, body, ctrTitle, subTitle, dt, ftr, sldNum...), when it is one.")] | UnsetType = UNSET
     geometry: Annotated[str, Meta(description="Preset shape such as rect, roundRect, ellipse; or custom.")] | UnsetType = UNSET
+    adjust: Annotated[dict[str, float], Meta(description="The shape's own adjust values (a:avLst), such as roundRect's adj (corner radius, 100000 = the shorter side) or a callout's adj1 and adj2 (its tail's tip). Presets not given here use their defaults; path_svg already applies both.")] | UnsetType = UNSET
+    path_svg: Annotated[str, Meta(description="The exact outline as SVG path data, from the ECMA-376 preset definition or the shape's custom geometry with its adjust values. In px in the shape's own box: origin at the box's top-left, before rotation and flips, which apply about the box's centre.")] | UnsetType = UNSET
+    paths: Annotated[list[ShapePath], Meta(description="path_svg split into its parts, given only when some part is unfilled, unstroked, or shaded lighter or darker (a can's lid, a cube's sides).")] | UnsetType = UNSET
+    text_rect: TextRect | UnsetType = UNSET
     rotation: Annotated[float, Meta(description="Degrees clockwise.")] | UnsetType = UNSET
     flip_h: bool | UnsetType = UNSET
     flip_v: bool | UnsetType = UNSET
@@ -494,6 +519,7 @@ class Shape(Reply, omit_defaults=True):
     image_url: Annotated[str, Meta(description="A linked (not embedded) picture's address.")] | UnsetType = UNSET
     content_type: str | UnsetType = UNSET
     size: Annotated[int, Meta(description="A picture's bytes.")] | UnsetType = UNSET
+    hash: Annotated[str, Meta(description="The picture's crc32 and byte size, such as 1a2b3c4d-52114: equal hashes are the same picture.")] | UnsetType = UNSET
     crop: Crop | UnsetType = UNSET
     chart_part: str | UnsetType = UNSET
     graphic_type: Annotated[str, Meta(description="What another graphic frame holds, such as diagram (SmartArt).")] | UnsetType = UNSET
@@ -535,9 +561,12 @@ class EmbeddedFont(Reply):
 
 class Slide(Reply, omit_defaults=True):
     api_name: ClassVar[str] = "Slide"
-    number: Annotated[int, Meta(description="With detail=text, the number in its part's name; with detail=layout, its place in the deck, from 1.")]
-    paragraphs: Annotated[list[str], Meta(description="The slide's text, one paragraph each, empty ones left out; a table gives one entry per cell, empty cells kept as \"\".")]
+    number: Annotated[int, Meta(description="With detail=text, the number in its part's name; with detail=layout or index, its place in the deck, from 1.")]
+    id: Annotated[int, Meta(description="The slide's id from presentation.xml: it stays the same when slides are moved or renumbered (0 for a slide the deck does not list). Use it as slides=id:N.")]
+    paragraphs: Annotated[list[str], Meta(description="The slide's text, one paragraph each, empty ones left out; a table gives one entry per cell, empty cells kept as \"\".")] | UnsetType = UNSET
     part: Annotated[str, Meta(description="Its part in the zip, such as ppt/slides/slide3.xml.")] | UnsetType = UNSET
+    title: Annotated[str, Meta(description="With detail=index, the text of its title placeholder, or empty.")] | UnsetType = UNSET
+    hash: Annotated[str, Meta(description="With detail=layout or index, 16 hex characters that change when the slide's XML, layout, master, theme, notes or any picture, chart or media it uses changes (from the zip's directory, so free). Keep it and compare next time to know which slides to read again.")] | UnsetType = UNSET
     layout: Annotated[str, Meta(description="Its slide layout's name.")] | UnsetType = UNSET
     hidden: bool | UnsetType = UNSET
     background: Fill | UnsetType = UNSET
@@ -559,6 +588,7 @@ class ReadPptxReply(Reply, omit_defaults=True):
     slides: list[Slide] | UnsetType = UNSET
     slide_size: SlideSize | UnsetType = UNSET
     theme: Annotated[Theme, Meta(description="The first slide master's theme.")] | UnsetType = UNSET
+    theme_hash: Annotated[str, Meta(description="With detail=layout or index, 16 hex characters that change when the deck's look does: presentation.xml, its masters, themes and embedded fonts.")] | UnsetType = UNSET
     embedded_fonts: list[EmbeddedFont] | UnsetType = UNSET
 
 
@@ -569,15 +599,19 @@ class ReadPptxReply(Reply, omit_defaults=True):
     "size, theme fonts and colors, embedded fonts, and per slide its layout, background, notes and shapes in "
     "z-order with positions, fills, lines, text runs (fonts, sizes, colors, superscript), tables (every cell "
     "kept) and pictures. Read in place with HTTP range requests: only the XML parts are fetched, never media "
-    "or the whole file.",
+    "or the whole file. Every slide has a stable id; detail=index lists each slide's id, title and hash "
+    "cheaply, and slides= limits text or layout to some slides.",
     mcp_note="Give target (a sharing link, any address, or this server's own /api/sp/pptx link works), or "
     "drive_id, item_id and account from sp_list_items. Keep ctag and pass it as if_none_match next time to "
-    "learn in one call whether the deck changed. Picture and font bytes: sp_pptx_media with the parts named "
-    "here.",
+    "learn in one call whether the deck changed. To follow a deck over time, call detail=index first and "
+    "compare each slide's hash (and theme_hash) with the last time, then fetch only the changed slides with "
+    "slides=id:256,id:257 (or deck places such as 3,4). Picture hashes tell unchanged pictures. Picture and "
+    "font bytes: sp_pptx_media with the parts named here.",
     mcp="sp_read_pptx", read_only=True,
 )
 def read_pptx(request: Request, body: ReadPptx) -> ReadPptxReply:
     with sp_errors():
+        only = parse_slides(body.slides) if body.slides.strip() and body.detail != "index" else None
         resolved = locate(request, body.target, body.drive_id, body.item_id, body.account)
         item = resolved.item
         if "folder" in item or not item.get("name", "").lower().endswith(PPTX_EXTENSIONS):
@@ -587,16 +621,22 @@ def read_pptx(request: Request, body: ReadPptx) -> ReadPptxReply:
         if same_ctag(item, body.if_none_match):
             return ReadPptxReply(**meta, unchanged=True)
         try:
+            if body.detail == "index":
+                deck = deck_index(resolved.graph, resolved.drive_id, item["id"], item)
+                return ReadPptxReply(
+                    **meta, slides=[msgspec.convert(s, Slide) for s in deck["slides"]],
+                    slide_size=msgspec.convert(deck["slide_size"], SlideSize), theme_hash=deck["theme_hash"])
             if body.detail == "layout":
-                deck = deck_layout(resolved.graph, resolved.drive_id, item["id"], item)
+                deck = deck_layout(resolved.graph, resolved.drive_id, item["id"], item, only)
                 return ReadPptxReply(
                     **meta, slides=[msgspec.convert(s, Slide) for s in deck["slides"]],
                     slide_size=msgspec.convert(deck["slide_size"], SlideSize), theme=msgspec.convert(deck["theme"], Theme),
+                    theme_hash=deck["theme_hash"],
                     embedded_fonts=[msgspec.convert(f, EmbeddedFont) for f in deck["embedded_fonts"]],
                 )
             slides = [
-                Slide(number=int(re.findall(r"\d+", name)[-1]), paragraphs=paragraphs)
-                for name, paragraphs in slide_texts(resolved.graph, resolved.drive_id, item["id"], item)
+                Slide(number=int(re.findall(r"\d+", name)[-1]), id=slide_id, paragraphs=paragraphs)
+                for name, paragraphs, slide_id in slide_texts(resolved.graph, resolved.drive_id, item["id"], item, only)
             ]
         except (zipfile.BadZipFile, KeyError, ET.ParseError):
             raise SPFError(f"{item['name']} could not be read as a presentation", "not_pptx") from None
@@ -613,6 +653,7 @@ class PptxMedia(RequestType):
     item_id: ItemID = ""
     account: AccountName = ""
     parts: Annotated[str, QUERY, Meta(max_length=4000, description="Required. The parts to fetch, comma-separated, as sp_read_pptx with detail=layout names them: ppt/media/image3.png,ppt/fonts/font1.fntdata. At most 50, and 4 MB together.", extra={"error": "parts must be at most 4000 characters"})] = ""
+    fonts: Annotated[Literal["raw", "ttf"], QUERY, Meta(description="raw (the default): font parts as stored, usually compressed Embedded OpenType that browsers cannot load. ttf: each font part unpacked to a plain TrueType font (font/ttf) a browser's @font-face or any OS can use.")] = "raw"  # type: ignore[assignment]
 
 
 class MediaPart(Reply):
@@ -621,6 +662,8 @@ class MediaPart(Reply):
     content_type: str
     size: Annotated[int, Meta(description="Bytes.")]
     data_base64: Annotated[str, Meta(description="The part's bytes, base64.")]
+    decoded_from: Annotated[str, Meta(description="With fonts=ttf, what the part was before: eot, eot-mtx (compressed), odttf (obfuscated) or ttf (already plain).")] | UnsetType = UNSET
+    decode_error: Annotated[str, Meta(description="With fonts=ttf, why this font part could not be unpacked; the part is then sent as stored.")] | UnsetType = UNSET
 
 
 class PptxMediaReply(Reply):
@@ -636,10 +679,10 @@ class PptxMediaReply(Reply):
     tag=TAG, errors=(400, 404, 409, 429),
     description="The bytes of some parts of a .pptx (pictures, embedded fonts), base64 in the reply, read in "
     "place with HTTP range requests: only those zip entries are fetched. At most 4 MB together per call; more "
-    "is refused, saying each part's size.",
+    "is refused, saying each part's size. With fonts=ttf, embedded fonts come back as plain TrueType.",
     mcp_note="Take the parts from sp_read_pptx with detail=layout (image_part, background image_part, "
-    "embedded_fonts parts). For more than 4 MB, ask in several calls, or use sp_download_url and unzip "
-    "ppt/media/* yourself.",
+    "embedded_fonts parts). Pass fonts=ttf for fonts a browser can load. For more than 4 MB, ask in several "
+    "calls, or use sp_download_url and unzip ppt/media/* yourself.",
     mcp="sp_pptx_media", read_only=True,
 )
 def pptx_media(request: Request, body: PptxMedia) -> PptxMediaReply:
@@ -659,6 +702,31 @@ def pptx_media(request: Request, body: PptxMedia) -> PptxMediaReply:
     return PptxMediaReply(
         name=item.get("name", ""), etag=item.get("eTag", ""), ctag=item.get("cTag", ""),
         total_bytes=sum(len(data) for _, data in found),
-        parts=[MediaPart(part=name, content_type=mimetypes.guess_type(name)[0] or "application/octet-stream",
-                         size=len(data), data_base64=base64.b64encode(data).decode()) for name, data in found],
+        parts=[media_part(name, data, body.fonts == "ttf") for name, data in found],
     )
+
+
+FONT_PART = re.compile(r"ppt/fonts/[^/]+\.(fntdata|odttf|ttf|otf|eot)$", re.IGNORECASE)
+
+
+def media_part(name: str, data: bytes, as_ttf: bool) -> MediaPart:
+    """One part for the reply; with as_ttf, an embedded font is unpacked to plain TrueType."""
+    content_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    extra: dict[str, str] = {}
+    if as_ttf and FONT_PART.match(name):
+        try:
+            was = font_kind(data)
+            data, content_type = eot.to_ttf(data, name), "font/ttf"
+            extra["decoded_from"] = was
+        except (eot.FontError, struct.error, IndexError) as e:
+            extra["decode_error"] = str(e) or type(e).__name__
+    return MediaPart(part=name, content_type=content_type, size=len(data),
+                     data_base64=base64.b64encode(data).decode(), **extra)
+
+
+def font_kind(data: bytes) -> str:
+    if data[:4] in eot.SFNT_SIGNATURES:
+        return "ttf"
+    if eot.is_eot(data):
+        return "eot-mtx" if eot.eot_info(data)["compressed"] else "eot"
+    return "odttf"

@@ -16,6 +16,7 @@
   sharepointfiles ls wright.sharepoint.com sites/SusukiLab [.pptx]   # every library on a site
   sharepointfiles pptx <drive_id> <item_id>               # slide text, partial range reads
   sharepointfiles pptx --layout <drive_id> <item_id>      # fonts, colors, positions, tables, as JSON
+  sharepointfiles pptx --index <drive_id> <item_id>       # per slide id, title and hash, as JSON
   sharepointfiles download <url | remote:path> [-o FILE]  # whole file (default: its own name here)
   sharepointfiles open <url | remote:path>                # open in desktop Word/Excel/PowerPoint
   sharepointfiles open --web <url | remote:path>          # open in Office for the web (browser)
@@ -34,7 +35,7 @@ from .config import Config
 from .files import direct_url, download, resolve
 from .graph import Graph
 from .pptx import slide_texts
-from .pptx_layout import deck_layout
+from .pptx_layout import deck_index, deck_layout
 
 
 # extension -> (macOS app name, Office URI scheme used elsewhere)
@@ -141,11 +142,14 @@ def main(argv=None):
                 if "file" in it and it["name"].lower().endswith(ext):
                     print(f"{it['size']:>12}  {it['lastModifiedDateTime']}  {it['id']}  {path}")
     elif a[0] == "pptx" and len(a) == 3:
-        for name, paras in slide_texts(graph(), a[1], a[2]):
+        for name, paras, _ in slide_texts(graph(), a[1], a[2]):
             print(f"--- {name}")
             print("\n".join(paras))
     elif a[0] == "pptx" and len(a) == 4 and a[1] == "--layout":
         json.dump(deck_layout(graph(), a[2], a[3]), sys.stdout, indent=1, ensure_ascii=False)
+        print()
+    elif a[0] == "pptx" and len(a) == 4 and a[1] == "--index":
+        json.dump(deck_index(graph(), a[2], a[3]), sys.stdout, indent=1, ensure_ascii=False)
         print()
     elif a[0] == "download" and len(a) in (2, 4) and (len(a) == 2 or a[2] in ("-o", "--output")):
         ref = resolve(a[1], config=cfg, account=account)

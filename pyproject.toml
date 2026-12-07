@@ -18,3 +18,6 @@ spf = "sharepointfiles.cli:main"
 
 [tool.setuptools]
 packages = ["sharepointfiles"]
+
+[tool.setuptools.package-data]
+sharepointfiles = ["preset_shapes.xml"]

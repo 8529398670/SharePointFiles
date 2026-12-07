@@ -20,6 +20,7 @@ from app.routes import sharepoint
 from app.routes.sp_helpers import scrub
 from app.tests import pptx_fixture
 from app.tests.route_support import RoutesTestCase
+from sharepointfiles.pptx_layout import index_from_zip as layout_index
 
 DECK = pptx_fixture.build()
 DOWNLOAD = "https://contoso.sharepoint.com/_layouts/15/download.aspx?UniqueId=abc&tempauth=SECRET"
@@ -112,7 +113,8 @@ class SharePointPptxTest(RoutesTestCase):
         status, body = self.get("/api/sp/pptx", **self.ids())
         self.assertEqual(status, 200, body)
         self.assertEqual([s["number"] for s in body["slides"]], [1, 2, 3])
-        self.assertEqual(set(body["slides"][0]), {"number", "paragraphs"})
+        self.assertEqual(set(body["slides"][0]), {"number", "id", "paragraphs"})
+        self.assertEqual([s["id"] for s in body["slides"]], [256, 257, 258])
         self.assertEqual(body["slides"][0]["paragraphs"], ["Quarterly results", "Connected devices1"])
         # 3 columns: the blank Q1 cell of "North" keeps its place.
         self.assertEqual(body["slides"][1]["paragraphs"], ["Region", "Q1", "Total", "North", "", "12"])
@@ -136,6 +138,9 @@ class SharePointPptxTest(RoutesTestCase):
         self.assertEqual(body["embedded_fonts"], [{"typeface": "Lato", "parts": {"regular": "ppt/fonts/font1.fntdata"}}])
 
         one, two, three = body["slides"]
+        self.assertEqual([s["id"] for s in body["slides"]], [256, 257, 258])
+        self.assertEqual(len({s["hash"] for s in body["slides"]}), 3)
+        self.assertEqual(len(body["theme_hash"]), 16)
         self.assertEqual((one["layout"], one["hidden"], one["notes"]), ("Title Only", False, "Say hello"))
         self.assertEqual(one["background"], {"type": "solid", "color": "#FAFAFA", "source": "slide"})
         title, box = one["shapes"]
@@ -148,6 +153,8 @@ class SharePointPptxTest(RoutesTestCase):
         self.assertEqual(title["text_frame"]["anchor"], "middle")
 
         self.assertEqual((box["rotation"], box["geometry"]), (90.0, "rect"))
+        self.assertEqual(box["path_svg"], "M0 0 L720 0 L720 144 L0 144 Z")
+        self.assertNotIn("adjust", box)
         self.assertEqual(box["fill"], {"type": "solid", "color": "#ED7D31"})
         self.assertEqual(box["line"], {"type": "solid", "color": "#00FF00", "width_pt": 1.0})
         self.assertEqual(box["box"]["width_px"], 720.0)
@@ -176,7 +183,86 @@ class SharePointPptxTest(RoutesTestCase):
         self.assertEqual((picture["image_part"], picture["content_type"], picture["alt_text"]),
                          ("ppt/media/image1.png", "image/png", "A chart"))
         self.assertEqual(picture["size"], zipfile.ZipFile(io.BytesIO(DECK)).getinfo("ppt/media/image1.png").file_size)
+        info = zipfile.ZipFile(io.BytesIO(DECK)).getinfo("ppt/media/image1.png")
+        self.assertEqual(picture["hash"], f"{info.CRC:08x}-{info.file_size}")
         self.assertEqual(picture["crop"], {"left": 10.0, "top": 0.0, "right": 5.0, "bottom": 0.0})
+
+    # --- index, slides=, hashes -----------------------------------------------
+
+    def test_index_mode(self) -> None:
+        status, body = self.get("/api/sp/pptx", **self.ids(detail="index"))
+        self.assertEqual(status, 200, body)
+        self.assert_no_media_fetched()
+        self.assertEqual([(s["number"], s["id"], s["part"], s["title"], s["hidden"]) for s in body["slides"]], [
+            (1, 256, "ppt/slides/slide1.xml", "Quarterly results", False),
+            (2, 257, "ppt/slides/slide2.xml", "", True),
+            (3, 258, "ppt/slides/slide3.xml", "", False)])
+        self.assertTrue(all(re.fullmatch(r"[0-9a-f]{16}", s["hash"]) for s in body["slides"]))
+        self.assertEqual(len({s["hash"] for s in body["slides"]}), 3)
+        self.assertEqual(set(body["slides"][0]), {"number", "id", "part", "title", "hash", "hidden"})
+        self.assertEqual(body["slide_size"]["width"], 12192000)
+        self.assertEqual(len(body["theme_hash"]), 16)
+        self.assertNotIn("theme", body)
+        full = self.get("/api/sp/pptx", **self.ids(detail="layout"))[1]
+        self.assertEqual([s["hash"] for s in body["slides"]], [s["hash"] for s in full["slides"]])
+        self.assertEqual(body["theme_hash"], full["theme_hash"])
+
+    def test_slides_filter(self) -> None:
+        for detail in ("text", "layout"):
+            status, body = self.get("/api/sp/pptx", **self.ids(detail=detail, slides="id:258, 1"))
+            self.assertEqual(status, 200, body)
+            self.assertEqual([s["id"] for s in body["slides"]], [256, 258], detail)
+            if detail == "layout":
+                self.assertEqual([s["number"] for s in body["slides"]], [1, 3])
+                self.assertEqual(body["slides"][0]["shapes"][0]["placeholder"], "title")
+                self.assertEqual(body["slides"][1]["shapes"][0]["image_part"], "ppt/media/image1.png")
+                self.assertEqual(len(body["theme_hash"]), 16)
+                self.assertEqual(body["theme"]["fonts"]["major"]["latin"], "Georgia")
+                self.assertEqual(len(body["embedded_fonts"]), 1)
+            self.assert_no_media_fetched()
+        full = self.get("/api/sp/pptx", **self.ids(detail="layout"))[1]
+        one = self.get("/api/sp/pptx", **self.ids(detail="layout", slides="2"))[1]
+        self.assertEqual(one["slides"], [full["slides"][1]])
+        self.assertEqual(one["theme_hash"], full["theme_hash"])
+
+    def test_slides_filter_prefetches_only_what_it_needs(self) -> None:
+        from sharepointfiles import pptx_layout
+
+        def names(**query: str) -> set[str]:
+            seen: set[str] = set()
+            real = pptx_layout.prefetch_entries
+            with mock.patch.object(pptx_layout, "prefetch_entries", lambda z, raw, ns: (seen.update(ns), real(z, raw, ns))[1]):
+                self.assertEqual(self.get("/api/sp/pptx", **self.ids(**query))[0], 200)
+            return seen
+
+        some = names(detail="layout", slides="id:257")
+        self.assertIn("ppt/slides/slide2.xml", some)
+        self.assertIn("ppt/slideLayouts/slideLayout1.xml", some)
+        self.assertIn("ppt/theme/theme1.xml", some)
+        self.assertFalse({"ppt/slides/slide1.xml", "ppt/slides/slide3.xml", "ppt/notesSlides/notesSlide1.xml"} & some)
+        self.assertIn("ppt/notesSlides/notesSlide1.xml", names(detail="layout", slides="1"))
+        index = names(detail="index")
+        self.assertIn("ppt/slides/slide3.xml", index)
+        self.assertFalse({"ppt/theme/theme1.xml", "ppt/slideLayouts/slideLayout1.xml", "ppt/slideMasters/slideMaster1.xml"} & index)
+
+    def test_slides_filter_refusals(self) -> None:
+        for bad in ("id:999", "9", "1,id:5", "x", "id:", "1,,2"):
+            for detail in ("text", "layout"):
+                status, body = self.get("/api/sp/pptx", **self.ids(detail=detail, slides=bad))
+                self.assertEqual(status, 400, (bad, detail, body))
+        status, body = self.get("/api/sp/pptx", **self.ids(slides="id:999,9"))
+        self.assertIn("id:999", body["error"])
+        self.assertIn("9", body["error"])
+
+    def test_editing_one_slide_changes_only_its_hash(self) -> None:
+        def index(deck: bytes) -> dict[str, Any]:
+            return layout_index(zipfile.ZipFile(io.BytesIO(deck)))
+
+        before, after = index(DECK), index(pptx_fixture.build(title="Annual results"))
+        self.assertEqual(before["theme_hash"], after["theme_hash"])
+        same = [a["hash"] == b["hash"] for a, b in zip(before["slides"], after["slides"])]
+        self.assertEqual(same, [False, True, True])
+        self.assertEqual(after["slides"][0]["title"], "Annual results")
 
     # --- change detection -----------------------------------------------------
 
@@ -231,6 +317,18 @@ class SharePointPptxTest(RoutesTestCase):
         self.assertEqual(image["content_type"], "image/png")
         self.assertEqual(base64.b64decode(font["data_base64"]), pptx_fixture.FONT)
         self.assertEqual(body["total_bytes"], image["size"] + font["size"])
+
+    def test_media_fonts_ttf(self) -> None:
+        status, body = self.get("/api/sp/pptx/media", **self.ids(parts="ppt/media/image1.png,ppt/fonts/font1.fntdata", fonts="ttf"))
+        self.assertEqual(status, 200, body)
+        image, font = body["parts"]
+        self.assertEqual(image["content_type"], "image/png")
+        self.assertNotIn("decoded_from", image)
+        # The fixture's font is not a font: it comes back as stored, saying why.
+        self.assertEqual(base64.b64decode(font["data_base64"]), pptx_fixture.FONT)
+        self.assertIn("decode_error", font)
+        status, body = self.get("/api/sp/pptx/media", **self.ids(parts="ppt/fonts/font1.fntdata", fonts="woff"))
+        self.assertEqual(status, 400, body)
 
     def test_media_refusals(self) -> None:
         status, body = self.get("/api/sp/pptx/media", **self.ids(parts="ppt/media/nope.png"))
