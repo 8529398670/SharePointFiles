@@ -27,7 +27,7 @@ class SharePointXlsxTest(RoutesTestCase):
         self.graph = FakeGraph()
         self.fetch = FakeDocRange(b"")
         self.use(xlsx_fixture.build())
-        self.app.state.sharepoint.graph = lambda name: self.graph
+        self.app.state.sharepoints.for_store(self.store).graph = lambda name: self.graph
         patcher = mock.patch("sharepointfiles.pptx.requests", self.fetch)
         patcher.start()
         self.addCleanup(patcher.stop)

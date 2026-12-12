@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from app.core.db import BUCKET_META, Store
 from app.models import to_iso, utc_now
+from app.models.user_data import register_user_data_not_copied
 
 META_KEY = "sp_client_secret"
 SECRET_MAX = 512
@@ -22,3 +23,7 @@ def has_secret(store: Store) -> bool:
 
 def set_secret(store: Store, secret: str, actor_id: int | None) -> None:
     store.put(BUCKET_META, META_KEY, {"client_secret": secret.strip(), "set_at": to_iso(utc_now()), "set_by": actor_id})
+
+
+# The client secret is a credential of the instance: never copied or mirrored.
+register_user_data_not_copied("microsoft_app_secret", "the instance's Microsoft client secret; never copied or mirrored")

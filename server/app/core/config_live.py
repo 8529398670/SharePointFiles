@@ -140,6 +140,9 @@ def live_config(boot: Config, boot_file: config.File, file: config.File) -> Conf
         announcement=file.server.announcement,
         repo=config.clean_repo(file.app.repo),
         description=file.app.description,
+        accent=file.app.accent.strip().lower(),
+        initials=file.app.initials.strip().upper(),
+        look=file.app.look.strip(),
         show_about=file.app.show_about,
         metrics_enabled=file.metrics.enabled,
         trust_proxy=file.server.trust_proxy,
@@ -182,6 +185,8 @@ def live_config(boot: Config, boot_file: config.File, file: config.File) -> Conf
             interval_hours=file.backups.interval_hours,
             keep=file.backups.keep,
         ),
+        # max_open is [restart]: the pool is sized once.
+        instances=replace(config.instances_config(file.instances), max_open=boot.instances.max_open),
         file=file,
     )
 

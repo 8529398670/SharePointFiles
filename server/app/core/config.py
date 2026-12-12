@@ -36,6 +36,7 @@ from typing import Any
 
 import yaml
 
+from app.core import brand
 from app.core.layout import PINNED, in_container
 
 # APP_SLUG names the application on disk. It is what turns into
@@ -55,6 +56,10 @@ ROTATION_PENDING_MESSAGE = "a key rotation was cut short -- run docker/rotate-ke
 CONFIG_DIR_NAME = "config"
 CONFIG_FILE_NAME = "config.yaml"
 DATABASE_FILE_NAME = "app.db"
+# The layout since instances: control.db, and instances/<iid>/app.db beneath it.
+# DATABASE_FILE_NAME is the single top-level file from before.
+CONTROL_FILE_NAME = "control.db"
+INSTANCES_DIR_NAME = "instances"
 STORAGE_DIR_NAME = "storage"
 # Inside storage, so backups carry finished files.
 FILES_DIR_NAME = "files"
@@ -120,6 +125,9 @@ class AppSection:
     name: str
     repo: str
     description: str
+    accent: str
+    initials: str
+    look: str
     show_about: bool
 
 
@@ -186,6 +194,19 @@ class BackupsSection:
 
 
 @dataclass
+class InstancesSection:
+    """config.yaml's instances section: the defaults every instance in this
+    server gets, and how the owner's side is guarded (spec 14-instances.md)."""
+
+    owner_two_factor_required: bool
+    purge_after_days: int
+    max_open: int
+    default_max_accounts: int
+    default_storage_bytes: int
+    default_requests_per_minute: int
+
+
+@dataclass
 class MetricsSection:
     enabled: bool
 
@@ -240,6 +261,7 @@ class File:
     auth: AuthSection
     logs: LogsSection
     backups: BackupsSection
+    instances: InstancesSection
     metrics: MetricsSection
     webhooks: WebhooksSection
     files: FilesSection
@@ -257,6 +279,7 @@ SECTIONS: dict[str, type] = {
     "auth": AuthSection,
     "logs": LogsSection,
     "backups": BackupsSection,
+    "instances": InstancesSection,
     "metrics": MetricsSection,
     "webhooks": WebhooksSection,
     "files": FilesSection,
@@ -324,6 +347,19 @@ class WebhooksConfig:
     enabled: bool = True
     timeout_seconds: int = 10
     allow_private_targets: bool = False
+
+
+@dataclass(frozen=True)
+class InstancesConfig:
+    """config.yaml's instances section, resolved. Zero in a default_* limit
+    means no limit. See app/core/instances.py."""
+
+    owner_two_factor_required: bool = True
+    purge_after_seconds: int = 30 * 24 * 60 * 60
+    max_open: int = 64
+    default_max_accounts: int = 0
+    default_storage_bytes: int = 0
+    default_requests_per_minute: int = 0
 
 
 @dataclass(frozen=True)
@@ -452,6 +488,12 @@ class Config:
     repo: str = ""
     # app.description.
     description: str = ""
+    # app.accent and app.initials as written: empty means worked out from
+    # app.name. app.look: style1 or style2, empty meaning style1. See
+    # app/core/brand.py.
+    accent: str = ""
+    initials: str = ""
+    look: str = ""
     # app.show_about: About in the menu.
     show_about: bool = False
 
@@ -468,6 +510,8 @@ class Config:
 
     # The scheduled backup's settings; see app/core/backup.py.
     backups: BackupsConfig = field(default_factory=BackupsConfig)
+    # config.yaml's instances section, resolved; see app/core/instances.py.
+    instances: InstancesConfig = field(default_factory=InstancesConfig)
     webhooks: WebhooksConfig = field(default_factory=WebhooksConfig)
     files: FilesConfig = field(default_factory=FilesConfig)
     sharepoint: SharePointConfig = field(default_factory=SharePointConfig)
@@ -844,6 +888,12 @@ def validate(file: File) -> list[str]:
         "https://github.com/you/app (https, no query)",
     )
     check(len(file.app.description) <= 500, "app.description must be 500 characters or fewer")
+    check(brand.valid_accent(file.app.accent.strip()), f"app.accent {file.app.accent!r} must be empty or a color like #4338ca")
+    check(
+        brand.valid_initials(file.app.initials.strip()),
+        f"app.initials {file.app.initials!r} must be empty or one to three letters A-Z or digits",
+    )
+    check(brand.valid_look(file.app.look.strip()), f"app.look {file.app.look!r} must be style1 or style2")
 
     server = file.server
     check(server.host.strip() != "", "server.host must not be empty")
@@ -913,6 +963,12 @@ def validate(file: File) -> list[str]:
         f"server.body_limit_bytes must be at least {FILE_CHUNK_BYTES} while files.enabled is on: that is the size of one piece of an upload",
     )
 
+    instances = file.instances
+    check(instances.purge_after_days >= 1, f"instances.purge_after_days must be at least 1, got {instances.purge_after_days}")
+    check(instances.max_open >= 1, f"instances.max_open must be at least 1, got {instances.max_open}")
+    check(instances.default_max_accounts >= 0, "instances.default_max_accounts must be 0 (no limit) or more")
+    check(instances.default_storage_bytes >= 0, "instances.default_storage_bytes must be 0 (no limit) or more")
+    check(instances.default_requests_per_minute >= 0, "instances.default_requests_per_minute must be 0 (no limit) or more")
     backups = file.backups
     check(backups.interval_hours >= 1, f"backups.interval_hours must be at least 1, got {backups.interval_hours}")
     check(backups.keep >= 1, f"backups.keep must be at least 1, got {backups.keep}")
@@ -1159,6 +1215,9 @@ def build_config(file: File, path: Path, paths: "Paths", secret_key: str) -> Con
         live_reload=file.server.live_reload,
         repo=clean_repo(file.app.repo),
         description=file.app.description,
+        accent=file.app.accent.strip().lower(),
+        initials=file.app.initials.strip().upper(),
+        look=file.app.look.strip(),
         show_about=file.app.show_about,
         metrics_enabled=file.metrics.enabled,
         logs=LogsConfig(
@@ -1203,8 +1262,22 @@ def build_config(file: File, path: Path, paths: "Paths", secret_key: str) -> Con
             interval_hours=file.backups.interval_hours,
             keep=file.backups.keep,
         ),
+        instances=instances_config(file.instances),
         secret_file=config_secret.secret_path_for(path),
         file=file,
+    )
+
+
+def instances_config(section: InstancesSection) -> InstancesConfig:
+    """The instances section resolved. max_open is [restart]: the pool is
+    sized once, so the live configuration keeps the one it started with."""
+    return InstancesConfig(
+        owner_two_factor_required=section.owner_two_factor_required,
+        purge_after_seconds=section.purge_after_days * 24 * 60 * 60,
+        max_open=section.max_open,
+        default_max_accounts=section.default_max_accounts,
+        default_storage_bytes=section.default_storage_bytes,
+        default_requests_per_minute=section.default_requests_per_minute,
     )
 
 
@@ -1219,6 +1292,22 @@ class Paths:
     database_path: Path
     static_dir: str
     language_file: str
+
+
+def find_data(app_dir: Path, database_path: Path) -> Path | None:
+    """What in app_dir a new secret key could not read, or None: the legacy
+    top-level database, control.db, or the instances/ directory when it has
+    an entry."""
+    app_dir = Path(app_dir)
+    if Path(database_path).is_file():
+        return Path(database_path)
+    control = app_dir / CONTROL_FILE_NAME
+    if control.is_file():
+        return control
+    instances = app_dir / INSTANCES_DIR_NAME
+    if instances.is_dir() and any(instances.iterdir()):
+        return instances
+    return None
 
 
 def resolve_paths(file: File, config_path: Path) -> Paths:

@@ -15,6 +15,15 @@
 app:
   title: "SharePointFiles Server"
   tagline: "Sign in with a login link."
+  # Shown to an account with the viewer role, above every screen.
+  view_only_badge: "View only"
+  view_only_body: "You can look at everything here, but not change anything."
+  # Shown instead of the two lines above while someone opens an account through
+  # a view link. {name} is the account, {label} the link's label if it has one.
+  viewing_badge: "Viewing"
+  viewing_body: "Viewing {name}'s account (read only)"
+  viewing_label: "Link: {label}"
+  viewing_stop_button: "Stop viewing"
 
 # The sidebar, one entry per signed-in screen. menu labels the header's
 # button that opens/collapses it.
@@ -30,9 +39,6 @@ nav:
   # Foot of the sidebar, for admins.
   version: "Version {version}"
   account: "Account"
-  # Under the account's name in the sidebar, for a viewer: it can look at
-  # everything and change nothing, and the controls that would are hidden.
-  view_only: "View only"
   appearance: "Appearance"
   shortcuts: "Shortcuts"
   files: "Files"
@@ -45,9 +51,17 @@ nav:
   jobs: "Jobs"
   webhooks: "Webhooks"
   settings: "Settings"
+  # The owner's control session: every instance.
+  owner_heading: "Owner"
+  instances: "Instances"
 
 # Short confirmations shown as a toast at the bottom of the screen.
 ui:
+  # Sizes, as Dom.size writes them.
+  size_b: "{count} B"
+  size_kb: "{count} KB"
+  size_mb: "{count} MB"
+  size_gb: "{count} GB"
   saved: "Saved."
   copied: "Copied."
   copy: "Copy"
@@ -261,6 +275,7 @@ theme:
   preview_row: "Table row {n}"
   preview_button: "Button"
   preset_default: "Default"
+  preset_mono: "Mono"
   preset_ocean: "Ocean"
   preset_forest: "Forest"
   preset_sepia: "Sepia"
@@ -325,6 +340,99 @@ login_links:
   my_live_unlimited: "Your login link: used {used} times, {expires}."
   my_cancel_confirm: "Stop your login link working? Devices already signed in stay signed in."
   my_cancelled_toast: "Your login link has stopped working."
+
+# What a view link opens (/view/...). Nothing is spent until the button is pressed.
+view_confirm:
+  heading: "View an account"
+  body: "This is a view link. It shows one account, read only, and nothing can be changed through it. It may work only a set number of times, so open it on the device you mean to use."
+  # {name} is replaced with the account currently signed in.
+  switch_warning: "You are signed in as {name}. Opening this view signs you out of your own account. Sign in again afterwards to get back."
+  button: "Open view"
+
+# View links on the Account screen and, for an admin, under the Users table
+# (static/js/view_links.js). {name} is an account's display name, {count},
+# {used}, {max} are numbers, {date} a date.
+view_links:
+  heading: "View links"
+  description: "Let someone look at this account without signing in. Whoever holds a view link sees everything here, read only, and can change nothing. A link can be stopped at any time."
+  user_heading: "View links for {name}"
+  empty: "No view links yet."
+  table_label: "Label"
+  table_uses: "Used"
+  table_expires: "Expires"
+  table_status: "Status"
+  table_last_used: "Last used"
+  table_actions: "Actions"
+  no_label: "No label"
+  never_used: "Never"
+  uses_of: "{used} of {max}"
+  uses_no_limit: "{used}, no limit"
+  never_expires: "Never"
+  status_live: "Live"
+  status_revoked: "Revoked"
+  status_ended: "Ended"
+  make_button: "Make a view link"
+  make_heading: "Make a view link"
+  make_submit: "Make link"
+  label_label: "Label"
+  label_help: "Optional. Says who the link is for."
+  uses_label: "Number of uses"
+  uses_help: "Leave empty for no limit. At most 1000."
+  expires_label: "Expires"
+  expires_help: "Default is 7 days."
+  expires_default: "In 7 days"
+  expires_1h: "In 1 hour"
+  expires_1d: "In 1 day"
+  expires_30d: "In 30 days"
+  expires_never: "Never"
+  link_notice: "Open this to see the account, read only. It is shown only now, so copy it before closing."
+  copy_button: "Copy"
+  revoke_button: "Revoke"
+  # Empty this string to stop asking for confirmation.
+  revoke_confirm: "Stop this view link working? People already viewing keep their view until it ends."
+  revoked_toast: "The view link has stopped working."
+
+# Mirrors on an admin's Users screen: one account's data kept copied into
+# another's (static/js/mirrors.js). {name} is an account's display name,
+# {time} a date and time.
+mirrors:
+  heading: "Mirrors for {name}"
+  description: "A mirror keeps one account's data copied into another account. Sync copies new and changed items across; a two-way mirror copies both ways."
+  empty: "This account is not on any mirror."
+  direction_to: "{name} to {other}"
+  direction_from: "{other} to {name}"
+  two_way_badge: "Two-way"
+  clash_suffix: "Name clash: add a suffix"
+  clash_skip: "Name clash: skip"
+  never_synced: "Never synced"
+  last_sync: "Last sync {time}"
+  unknown_account: "Account {id}"
+  # {name} is the kind of data, then what was done to it.
+  report_line: "{name}: {copied} copied, {updated} updated, {deleted} deleted, {conflicts} conflicts, {skipped} skipped"
+  not_mirrored_heading: "Not mirrored"
+  not_mirrored_line: "{name}: {reason}"
+  error_label: "Last error: {error}"
+  sync_button: "Sync now"
+  synced_toast: "Mirror synced."
+  delete_button: "Delete"
+  delete_heading: "Delete this mirror"
+  delete_submit: "Delete"
+  delete_help: "Items already copied stay where they are unless you tick the box."
+  remove_copies_label: "Also remove the copies the mirror made"
+  deleted_toast: "Mirror deleted."
+  deleted_removed_toast: "Mirror deleted. {count} copies removed."
+  create_heading: "Add a mirror"
+  create_button: "Add a mirror"
+  create_submit: "Add mirror"
+  other_label: "Other account"
+  direction_label: "Direction"
+  direction_to_option: "Copy from this account to the other"
+  direction_from_option: "Copy from the other account to this one"
+  two_way_label: "Two-way: keep both accounts in step"
+  clash_label: "When a name is already taken"
+  clash_suffix_option: "Add a suffix to the new copy"
+  clash_skip_option: "Skip it"
+  created_toast: "Mirror added."
 
 # What an invite link opens (/join/...). Nothing is created until a button
 # is pressed. {label} is the link's label, {name} the name typed or picked.
@@ -428,11 +536,15 @@ two_factor:
   step_heading: "Enter your code"
   step_body: "This account has two-factor sign-in on. Enter the code from your authenticator app, or a recovery code."
   step_button: "Sign in"
+  # Shown on Account to the owner inside an instance, which has no two-factor of its own.
+  seat_note: "You are in this instance as its owner. Your two-factor sign-in is on your own account: choose Back to Instances, then Account."
 
 admin:
   empty: "No one to show."
   search_label: "Search by name or username"
   sessions_button: "Sessions"
+  view_links_button: "View links"
+  mirrors_button: "Mirrors"
   heading: "Admin"
   description: "Create an account by minting a login link and send it to the person. It works once unless you choose otherwise."
   create_heading: "Add someone"
@@ -441,8 +553,9 @@ admin:
   new_name_placeholder: "Their name"
   new_role_label: "Role"
   role_user: "user"
-  role_viewer: "viewer (can only look)"
+  role_viewer: "viewer"
   role_admin: "admin"
+  role_instance_admin: "instance admin"
   create_button: "Create login link"
   link_notice: "{summary}. Send it now: it is shown once and cannot be recovered, and any earlier link for this person has stopped working."
   copy_button: "Copy"
@@ -454,11 +567,8 @@ admin:
   status_active: "active"
   status_disabled: "disabled"
   status_expired: "expired"
-  # Under the status of an account that has an expiry. {when} is the date.
-  expires_line: "expires {when}"
-  # The role picker on each row, and what it asks before changing it.
-  role_select_label: "Role of {name}"
-  role_confirm: "Make {name} {role}? It applies at once. Becoming an admin signs them out everywhere."
+  # {date} is when the account stops working.
+  expires_note: "Account expires {date}"
   two_factor_badge: "2FA"
   service_badge: "Service"
   reissue_button: "New link"
@@ -476,8 +586,12 @@ admin:
   # {name} is replaced with the account's display name.
   reset_two_factor_confirm: "Turn off two-factor sign-in for {name}? Do this only if you are sure it is them asking."
   make_admin_confirm: "Make {name} an admin? They can then manage accounts. This signs them out everywhere and stops their login link, so send them a new link. They can no longer sign in through an invite link."
+  make_instance_admin_confirm: "Make {name} an instance admin? They can then manage every account here, admins included. This signs them out everywhere, so send them a new link."
   make_user_confirm: "Take admin rights from {name}? It applies at once. Their admin API keys drop to user level, and invite links they made stop working until they are an admin again."
   role_changed_toast: "{name} is now: {role}"
+  # The Role column's picker, and the question before a change.
+  role_picker_label: "Role of {name}"
+  make_viewer_confirm: "Make {name} a viewer? They can then look at everything they could before, but change nothing. It applies at once."
   disable_button: "Disable"
   # {name} is replaced with the account's display name. Empty this string to
   # stop asking for confirmation before disabling.
@@ -506,7 +620,7 @@ api_keys:
   name_placeholder: "Bot-1"
   role_label: "Permission"
   role_user: "user"
-  role_viewer: "viewer (can only look)"
+  role_viewer: "viewer (reads only)"
   role_admin: "admin (can manage accounts)"
   # Under the description, with a link to the API reference: api.json in
   # app.repo, or this server's own copy.
@@ -553,6 +667,8 @@ api_keys:
   mint_on_button: "Key minting: on"
   status_mint: "mints keys"
   minted_by: "minted by key {key}"
+  status_agent: "agent key"
+  agent_minted_by: "made through MCP by key {key}"
   mint_confirm: "Let this key mint and revoke API keys for every other account? Whoever holds it can then act as anyone but you, through the keys it makes. Every key it mints is revoked when you revoke this one."
   mint_turned_on: "This key can now mint keys."
   mint_turned_off: "This key can no longer mint keys. The keys it already minted keep working until you revoke this one."
@@ -625,7 +741,7 @@ files:
   usage: "{used} of {quota} used"
   # Under the everyone's files switch. _disk is when the system says what's left.
   usage_all: "{used} stored across every account."
-  usage_all_disk: "{used} stored across every account, {free} free on disk."
+  usage_all_quota: "{used} of {quota} stored across every account."
   # {names} is who failed, {reason} why the last of them did.
   failed_list: "Not uploaded: {names}. {reason}"
   uploaded: "Files uploaded: {count}"
@@ -641,10 +757,6 @@ files:
   empty: "No files yet."
   download_button: "Download"
   delete_button: "Delete"
-  size_b: "{count} B"
-  size_kb: "{count} KB"
-  size_mb: "{count} MB"
-  size_gb: "{count} GB"
 
 # Only offered to non-admin accounts: an admin can never be signed in to
 # through an invite link, so a PIN would protect nothing.
@@ -695,8 +807,8 @@ invite_links:
   uses_label: "Places"
   days_label: "Works for (days)"
   role_label: "Joins as"
-  role_user: "user"
-  role_viewer: "viewer (can only look)"
+  # On a link's row when its people join as viewers.
+  viewer_note: "joins as viewer"
   create_button: "Create invite link"
   link_notice: "Share this link with the group. It is shown once and cannot be recovered. Anyone holding it can join, so switch it off below if it goes somewhere it should not."
   copy_button: "Copy"
@@ -758,7 +870,7 @@ admin_keys:
 # kind_* label both the filter buttons and each row's badge.
 logs:
   heading: "Logs"
-  description: "Everything this app has recorded: every request, every sign-in and admin action, and what people did on the page. Only you, the owner, can see this. Typed values, passwords and links are never recorded."
+  description: "Everything this app has recorded: every request, every sign-in and admin action, and what people did on the page. Only the owner and the instance admins can see it. Typed values, passwords and links are never recorded."
   search_label: "Search"
   search_placeholder: "Search, e.g. status:5xx user:ana -kind:request"
   search_help: "Words match anywhere. Narrow with kind: user: status: path: ip: level: action: — commas mean or (kind:auth,admin), a leading minus excludes."
@@ -781,6 +893,8 @@ logs:
   encrypted: "Encrypted on disk."
   not_encrypted: "Not encrypted on disk."
   dropped: "{count} entries dropped under load since start."
+  # An instance admin's line under the log: its settings are the owner's.
+  used_line: "This log takes {used}."
   no_matches: "Nothing matches."
   # The calendar that picks which day shows. {date} is a day, {count} a number.
   calendar_label: "Pick a day"
@@ -822,6 +936,63 @@ logs:
   anonymous: "signed out"
   via_key: "(API key)"
   via_named_key: "· key {name}"
+
+# The owner's Instances screen (static/js/instances.js; spec 14-instances.md).
+# Only the owner's control session sees it. {name} is an instance's name.
+instances:
+  heading: "Instances"
+  description: "Each instance is a separate set of accounts and data. Nobody in one can see another, or learn that it exists."
+  create_heading: "New instance"
+  name_label: "Name"
+  admin_name_label: "Its first instance admin"
+  admin_name_placeholder: "Instance admin"
+  create_button: "Create instance"
+  created_notice: "{name} is ready. Send this login link to its instance admin now: it is shown once."
+  empty: "No instances yet."
+  table_name: "Instance"
+  table_status: "Status"
+  table_accounts: "Accounts"
+  table_storage: "Storage"
+  table_created: "Created"
+  table_actions: "Actions"
+  status_active: "Active"
+  status_archived: "Archived"
+  status_offline: "Being restored"
+  status_purged: "Deleted"
+  # {free} and {total} are sizes.
+  disk_line: "{free} free of {total} on this server's disk."
+  enter_button: "Open"
+  back_button: "Back to Instances"
+  admins_button: "Instance admins"
+  admins_heading: "Instance admins of {name}"
+  admins_label: "Accounts"
+  admins_help: "Ticked accounts manage everyone in this instance. Unticking one makes it an admin."
+  rename_button: "Rename"
+  rename_heading: "Rename instance"
+  limits_button: "Limits"
+  limits_heading: "Limits for {name}"
+  max_accounts_label: "Most accounts"
+  storage_mb_label: "Most file storage (MB)"
+  requests_label: "Most requests a minute"
+  default_help: "0 uses the server's default."
+  sign_in_button: "Sign-in"
+  sign_in_heading: "Sign-in for {name}"
+  passwords_off_label: "No password sign-in here"
+  invite_links_off_label: "No invite links here"
+  api_keys_off_label: "No API keys here"
+  export_button: "Download"
+  export_heading: "Download {name}"
+  include_key_label: "Include its key"
+  include_key_help: "With its key, the file opens without this server, so anyone holding it can read every account and file in it. Without, only this server can open it."
+  archive_button: "Archive"
+  archive_confirm: "Archive {name}? Everyone in it is signed out and no link or key works. You can bring it back until it is deleted for good."
+  restore_button: "Bring back"
+  legacy_heading: "Links from before instances"
+  legacy_text: "Login links, API keys and browsers from before instances still work, in the instance they were moved into. Turn them off once nobody uses them."
+  legacy_used: "{count} of them used in the last 30 days."
+  legacy_used_none: "None of them used in the last 30 days."
+  legacy_end_button: "Turn them off"
+  legacy_end_confirm: "Turn off every link, key and sign-in from before instances? Anyone still using one will need a new one."
 
 # The Jobs screen (owner only; static/js/jobs.js). A job you add can have a
 # name here, as job_<name> with dashes as underscores; one without shows its
@@ -913,7 +1084,7 @@ settings:
   apply_restart: "Restart"
   apply_restart_help: "Saved now; takes effect when the server restarts."
   apply_scripts: "Scripts"
-  apply_scripts_help: "Read by docker/run.sh the next time it runs."
+  apply_scripts_help: "Read by docker/run.sh or scripts/build.sh the next time they run."
   # {running} is the value the server started with.
   pending_restart: "Saved. The server keeps running with {running} until it restarts."
   default: "Default: {value}"

@@ -20,6 +20,7 @@ from typing import Any
 
 from app.core.db import BUCKET_META, BUCKET_USERS, Store
 from app.models import to_iso, utc_now
+from app.models.user_data import register_user_data_not_copied
 
 META_KEY = "sp_writes"
 
@@ -40,3 +41,8 @@ def set_user(store: Store, user_id: int, on: bool, actor_id: int | None) -> bool
         record["sp_writes_at"] = to_iso(utc_now())
 
     return store.update_value(BUCKET_USERS, user_id, mutate) is not None
+
+
+# Each person switches their own SharePoint writes on, from their own browser
+# session, and nobody else may: so the switch is never carried to another account.
+register_user_data_not_copied("sharepoint_writes", "each person turns their own SharePoint writes on; never copied or mirrored")

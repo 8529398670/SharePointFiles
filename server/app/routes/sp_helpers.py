@@ -14,7 +14,7 @@ from sharepointfiles.errors import SPFError
 from starlette.requests import Request
 
 from app.models import RestoreError, ms_accounts, sp_remotes
-from app.routes.helpers import Refused, restore_refusal
+from app.routes.helpers import Refused, get_store, restore_refusal
 from app.sp.service import SharePoint
 
 NOT_FOUND = {"no_account", "no_remote", "not_found"}
@@ -30,7 +30,8 @@ def scrub(text: str) -> str:
 
 
 def get_sharepoint(request: Request) -> SharePoint:
-    return request.app.state.sharepoint
+    """The SharePoint service of the instance this request is bound to."""
+    return request.app.state.sharepoints.for_store(get_store(request))
 
 
 def refusal(error: SPFError) -> Refused:

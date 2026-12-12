@@ -114,7 +114,7 @@ class SharePointWriteTest(RoutesTestCase):
         ms_accounts.save_login(self.store, "school", "refresh", "me@school.edu", None, "import")
         sp_remotes.save_remote(self.store, "Lab", "school", {"id": DRIVE, "name": "Documents", "webUrl": "https://contoso.sharepoint.com/sites/Lab/Shared%20Documents"}, "test", None)
         self.graph = FakeGraph()
-        sharepoint = self.app.state.sharepoint
+        sharepoint = self.app.state.sharepoints.for_store(self.store)
         sharepoint.graph = lambda name: self.graph
         self.write_accounts: list[str] = []
         sharepoint.write_graph = lambda name: self.write_accounts.append(name) or self.graph

@@ -67,6 +67,20 @@ app:
   # One line on what this app is for, shown on the About screen. [live]
   description: ""
 
+  # The app's color: its icon, and the main color of the Mono theme. Empty
+  # picks one of app.look's colors from app.name, the same one every time;
+  # set #rrggbb to choose. [live]
+  accent: ""
+
+  # The letters on the app's icon. Empty takes them from app.name: the first
+  # letters of its first two words ("TodoBoard" and "Todo board" are TB).
+  # One to three letters A-Z or digits. To use a logo instead, put a square
+  # static/icon.png (512px or larger) in place. [live]
+  initials: ""
+
+  # How the app looks: style1 or style2. [live]
+  look: "style1"
+
   # Adds About to the menu: the description above, the version, the source
   # repository and the API reference. [live]
   show_about: false
@@ -254,6 +268,18 @@ logs:
   ui_clicks: true                  # log every click; screen changes, submits and errors always are
   echo: true                       # print a one-line summary of each request to stdout
 
+# Instances: one server hosting several closed worlds of the same app, each
+# with its own accounts, data and files, none aware of the others. The owner
+# manages them on the Instances screen. These are the defaults every instance
+# gets; the owner can set each one's own limits there. 0 means no limit.
+instances:
+  owner_two_factor_required: true  # [live] the owner needs 2FA before a second instance or a control key
+  purge_after_days: 30             # [live] an archived instance can be restored this long, then it is deleted
+  max_open: 64                     # [restart] instance databases held open at once
+  default_max_accounts: 0          # [live]
+  default_storage_bytes: 0         # [live]
+  default_requests_per_minute: 0   # [live]
+
 # Scheduled backups, written to <app_dir>/backups by the hourly backup job. They are
 # the same files `manage backup` makes: the database, config.yaml and storage/,
 # but never secret.key and never the activity log. The disk that holds the
@@ -299,6 +325,43 @@ files:
   quota_bytes_per_user: 1073741824 # [live]
   # An upload that has had nothing new for this long is removed.
   abandoned_upload_hours: 24       # [live]
+
+# Microsoft Graph: the app Microsoft accounts sign in through, and limits on
+# the calls made for listing and reading files. The app's client secret is not
+# here: it is kept in the database, set by an import or on the Microsoft
+# accounts screen.
+sharepoint:
+  # rclone's built-in OneDrive app, the one the sharepointfiles CLI uses, so
+  # its logins can be imported as they are.
+  client_id: b15665d9-eda6-4092-8539-0eec376afd59   # [live]
+  # common lets any work, school or personal account sign in.
+  tenant: common                   # [live]
+  # Read-only. A login made with wider scopes (the CLI's) is narrowed to these
+  # on its next refresh. Must include offline_access.
+  scopes: Files.Read Files.Read.All Sites.Read.All offline_access   # [live]
+  # The port of the localhost address Microsoft sends a sign-in back to. It
+  # must be one the app allows: 53682 for rclone's.
+  redirect_port: 53682             # [live]
+  # How often one throttled (429) or failing (5xx) Graph call is retried, and
+  # the longest one wait between tries, before the request fails.
+  graph_max_retries: 4             # [live]
+  graph_max_wait_seconds: 30       # [live]
+  # The most items one recursive listing walks before it stops and says so.
+  walk_max_items: 20000            # [live]
+  # How long a recursive listing is kept, so its pages come from one walk.
+  # 0 walks again for every page.
+  walk_cache_seconds: 120          # [live]
+  # Writing: uploading new files (POST /api/sp/upload, sp_upload) and
+  # replacing a file's content (POST /api/sp/replace, sp_replace). Off answers
+  # 404 there. Even on, only a remote an admin has marked writable on the
+  # Remotes screen takes writes, and only from users and admins, never viewers.
+  write_enabled: false             # [live]
+  # Asked for only when writing, so every read still uses the read-only
+  # scopes above. An account signed in with read-only consent (on this server
+  # before writing was on) must sign in again before it can write; accounts
+  # imported from the CLI already have write consent. Must include
+  # offline_access.
+  write_scopes: Files.ReadWrite Files.ReadWrite.All Sites.Read.All offline_access   # [live]
 
 # [scripts] Read by docker/run.sh, which applies a change the next time it
 # runs. Edit these on the host: inside the container they are read-only.

@@ -24,6 +24,10 @@
       "route": "GET /api/mcp.md"
     },
     {
+      "reason": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+      "route": "GET /api/owner/instances"
+    },
+    {
       "reason": "Scraped by Prometheus over HTTP.",
       "route": "GET /metrics"
     },
@@ -40,6 +44,10 @@
       "route": "POST /api/files/{file_id}/chunks/{index}"
     },
     {
+      "reason": "Revokes the calling key: over MCP it would end the connection's own key.",
+      "route": "POST /api/keys/self/revoke"
+    },
+    {
       "reason": "Makes an API key's credential, which no MCP tool does.",
       "route": "POST /api/keys/self/rotate"
     },
@@ -50,6 +58,18 @@
     {
       "reason": "The browser's own activity reports (track.js), not an action.",
       "route": "POST /api/logs/events"
+    },
+    {
+      "reason": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+      "route": "POST /api/owner/instances"
+    },
+    {
+      "reason": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+      "route": "POST /api/owner/instances/{iid}/admins"
+    },
+    {
+      "reason": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+      "route": "POST /api/owner/instances/{iid}/rename"
     },
     {
       "reason": "ProjectPortal's own call: a way in as the owner is never an agent's tool.",
@@ -147,6 +167,52 @@
         "destructiveHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
+        "title": "Copy another account's data into this one (admin)"
+      },
+      "description": "Copies what from_user_id made in the app (its themes and shortcuts, its files, and the app's own records) to user_id, as new records, in one step: all of it or none. Sessions, API keys, login and invite links, webhooks, the password, the PIN and two-factor are never copied. Themes and shortcuts are copied only to an account with none of its own. 409 when either account is the owner, an owner seat or a service account; the owner rule applies to both accounts. dry_run says what would be copied and writes nothing.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "dry_run": {
+            "description": "Say what would be copied, and write nothing.",
+            "type": "boolean"
+          },
+          "from_user_id": {
+            "description": "The account whose data is copied. user_id, in the path, receives the copy.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "on_name_clash": {
+            "description": "A record whose name the target already has: suffix (the default) copies it with \" (from <source's name>)\" added; merge puts its items into the target's record of that name where the part supports it, and is suffix elsewhere; skip leaves it out.",
+            "enum": [
+              "suffix",
+              "merge",
+              "skip"
+            ],
+            "type": "string"
+          },
+          "user_id": {
+            "description": "The account's id, from GET /api/admin/users (admin_list_users over MCP).",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from_user_id",
+          "user_id"
+        ],
+        "type": "object"
+      },
+      "name": "admin_copy_user_data",
+      "route": "POST /api/admin/users/{user_id}/copy-from",
+      "title": "Copy another account's data into this one (admin)"
+    },
+    {
+      "adminOnly": true,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
         "title": "Create an invite link (admin)"
       },
       "description": "One link for a group: each person who opens it joins as a new account with role (user, the default, or viewer), up to max_uses people, for days days. Answers with join_url (shown only now) and the link's details. Revoking or deleting this API key switches the link off.",
@@ -188,6 +254,52 @@
       "name": "admin_create_invite_link",
       "route": "POST /api/admin/invite-links",
       "title": "Create an invite link (admin)"
+    },
+    {
+      "adminOnly": true,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Mirror one account's data into another (admin)"
+      },
+      "description": "Copies what from_user_id makes in the app to to_user_id, and keeps the copies current: new records, changes and deletes follow within about a minute. two_way mirrors to_user_id's back as well; when a record changed on both sides, the later change wins. Records that arrived through a mirror are never mirrored onward. The parts are copy-from's (themes and shortcuts are not mirrored); the refusals are copy-from's, plus 409 when the two accounts already have a mirror. The first sync runs now, and the reply carries its report.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "from_user_id": {
+            "description": "The account whose data is mirrored.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "on_name_clash": {
+            "description": "A record whose name the other account already has: suffix (the default) copies it with \" (from <name>)\" added; skip leaves it out. merge is suffix here.",
+            "enum": [
+              "suffix",
+              "merge",
+              "skip"
+            ],
+            "type": "string"
+          },
+          "to_user_id": {
+            "description": "The account that receives the copies.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "two_way": {
+            "description": "Mirror to_user_id's data back to from_user_id too. When a record changed on both sides, the later change wins.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "from_user_id",
+          "to_user_id"
+        ],
+        "type": "object"
+      },
+      "name": "admin_create_mirror",
+      "route": "POST /api/admin/mirrors",
+      "title": "Mirror one account's data into another (admin)"
     },
     {
       "adminOnly": true,
@@ -263,6 +375,56 @@
     {
       "adminOnly": true,
       "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Make a view link to an account (admin)"
+      },
+      "description": "A link that shows the account to whoever opens it, read-only, with no sign-in: what the person sees, minus their sign-in settings. It lasts 7 days and any number of visits unless you say otherwise. The owner rule applies; an owner seat and a service account have none. The path is shown only now.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_in_minutes": {
+            "description": "0 never expires. Default 10080 (7 days).",
+            "maximum": 525600,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "label": {
+            "description": "What the link is for, shown in the list of links. At most 80 characters.",
+            "maxLength": 80,
+            "type": "string"
+          },
+          "max_uses": {
+            "description": "Visits the link allows: 1-1000, or 0 (the default) for unlimited.",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "user_id": {
+            "description": "The account's id, from GET /api/admin/users (admin_list_users over MCP).",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "type": "object"
+      },
+      "name": "admin_create_view_link",
+      "route": "POST /api/admin/users/{user_id}/view-links",
+      "title": "Make a view link to an account (admin)"
+    },
+    {
+      "adminOnly": true,
+      "annotations": {
         "destructiveHint": true,
         "openWorldHint": false,
         "readOnlyHint": false,
@@ -332,6 +494,37 @@
       "name": "admin_delete_invite_link_bulk",
       "route": "POST /api/bulk/admin/invite-links/delete",
       "title": "Delete an invite link, for many at once (admin)"
+    },
+    {
+      "adminOnly": true,
+      "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "End a mirror (admin)"
+      },
+      "description": "The mirror stops. Its copies stay, as ordinary records of the account they are in, unless remove_copies is true.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "mirror_id": {
+            "description": "The mirror's id, from GET /api/admin/mirrors (admin_list_mirrors over MCP).",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "remove_copies": {
+            "description": "Delete the copies the mirror made too. Without it they stay, as ordinary records of the account they are in.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mirror_id"
+        ],
+        "type": "object"
+      },
+      "name": "admin_delete_mirror",
+      "route": "POST /api/admin/mirrors/{mirror_id}/delete",
+      "title": "End a mirror (admin)"
     },
     {
       "adminOnly": true,
@@ -536,6 +729,30 @@
       "annotations": {
         "destructiveHint": false,
         "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Mirrors between accounts (admin)"
+      },
+      "description": "Every mirror, or with user_id only those that account is on, with each one's last sync, its report and any error.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "description": "Only the mirrors this account is on, either side.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "name": "admin_list_mirrors",
+      "route": "GET /api/admin/mirrors",
+      "title": "Mirrors between accounts (admin)"
+    },
+    {
+      "adminOnly": true,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
         "readOnlyHint": true,
         "title": "An account's signed-in devices (admin)"
       },
@@ -622,6 +839,33 @@
       "name": "admin_list_users",
       "route": "GET /api/admin/users",
       "title": "List users (admin)"
+    },
+    {
+      "adminOnly": true,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "An account's view links (admin)"
+      },
+      "description": "The account's view links, newest first, with what each allows and whether it still opens the account. Revoked and expired ones stay listed for 30 days.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "description": "The account's id, from GET /api/admin/users (admin_list_users over MCP).",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "type": "object"
+      },
+      "name": "admin_list_view_links",
+      "route": "GET /api/admin/users/{user_id}/view-links",
+      "title": "An account's view links (admin)"
     },
     {
       "adminOnly": true,
@@ -716,7 +960,7 @@
         "readOnlyHint": false,
         "title": "Rename someone (admin)"
       },
-      "description": "Change another account's display name (1-80 characters). Only the owner renames an admin. expect, when given, is the name you think it has now; if it changed meanwhile the rename is refused with the current name.",
+      "description": "Change another account's display name (1-80 characters). Only the owner, or an instance admin, renames an admin. expect, when given, is the name you think it has now; if it changed meanwhile the rename is refused with the current name.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1133,6 +1377,40 @@
     {
       "adminOnly": true,
       "annotations": {
+        "destructiveHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Stop an account's view link (admin)"
+      },
+      "description": "The link stops working, and every view it has open ends. The owner rule applies.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "link_id": {
+            "description": "The link's id, from the list of the account's view links.",
+            "maxLength": 64,
+            "minLength": 1,
+            "type": "string"
+          },
+          "user_id": {
+            "description": "The account's id, from GET /api/admin/users (admin_list_users over MCP).",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "link_id",
+          "user_id"
+        ],
+        "type": "object"
+      },
+      "name": "admin_revoke_view_link",
+      "route": "POST /api/admin/users/{user_id}/view-links/{link_id}/revoke",
+      "title": "Stop an account's view link (admin)"
+    },
+    {
+      "adminOnly": true,
+      "annotations": {
         "destructiveHint": false,
         "openWorldHint": false,
         "readOnlyHint": false,
@@ -1512,12 +1790,13 @@
         "readOnlyHint": false,
         "title": "Change an account's role (admin)"
       },
-      "description": "Make an account an admin, an ordinary user, or a viewer, who may read but change nothing. Only the owner takes an admin's rights away; the owner is always an admin, and nobody changes their own role. Becoming an admin ends the account's sessions and live login link.",
+      "description": "Make an account an admin, an ordinary user, or a viewer, who may read but change nothing. Only the owner takes an admin's rights away; the owner is always an admin, and nobody changes their own role. Becoming an admin ends the account's sessions and live login link. Inside an instance, only the owner makes or unmakes an instance_admin, and an instance_admin may take an admin's rights away.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
           "role": {
             "enum": [
+              "instance_admin",
               "admin",
               "user",
               "viewer"
@@ -1559,6 +1838,7 @@
               "properties": {
                 "role": {
                   "enum": [
+                    "instance_admin",
                     "admin",
                     "user",
                     "viewer"
@@ -1586,6 +1866,7 @@
             "properties": {
               "role": {
                 "enum": [
+                  "instance_admin",
                   "admin",
                   "user",
                   "viewer"
@@ -1817,7 +2098,7 @@
         "readOnlyHint": true,
         "title": "Storage for everyone (admin)"
       },
-      "description": "How many bytes everyone's files use together, and the disk's free and total bytes where the system says.",
+      "description": "How many bytes everyone's files use together, and this instance's storage limit (0 for none).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {},
@@ -1899,6 +2180,33 @@
       "name": "admin_switch_on_invite_link_bulk",
       "route": "POST /api/bulk/admin/invite-links/switch-on",
       "title": "Switch an invite link back on, for many at once (admin)"
+    },
+    {
+      "adminOnly": true,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Bring a mirror up to date now (admin)"
+      },
+      "description": "Runs the mirror's sync now and answers with it; the sync also runs on its own every 30 seconds or so.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "mirror_id": {
+            "description": "The mirror's id, from GET /api/admin/mirrors (admin_list_mirrors over MCP).",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mirror_id"
+        ],
+        "type": "object"
+      },
+      "name": "admin_sync_mirror",
+      "route": "POST /api/admin/mirrors/{mirror_id}/sync",
+      "title": "Bring a mirror up to date now (admin)"
     },
     {
       "adminOnly": false,
@@ -2114,7 +2422,7 @@
         "readOnlyHint": true,
         "title": "List your files"
       },
-      "description": "Your uploaded files, a page at a time: id, name, type, size, state (uploading or ready) and when. next is the offset of the following page, or null on the last one.",
+      "description": "Your uploaded files, a page at a time: id, name, type, size, state (always ready: a file still uploading is not listed) and when. next is the offset of the following page, or null on the last one.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2409,10 +2717,52 @@
       "annotations": {
         "destructiveHint": false,
         "openWorldHint": false,
+        "readOnlyHint": false,
+        "title": "Make a short-lived key for an agent"
+      },
+      "description": "Makes an agent key: acts as the same account as the calling key, an hour by default (expires_in_minutes, 1-1440, never past the calling key's expiry), with the calling key's role or a lower one. Use it to call this HTTP API directly, with Authorization: Bearer <credential>, for bulk work, large data or a route that has no MCP tool. It is revoked with the calling key, cannot make agent keys itself, and a key holds at most 5 live ones. Answers the key and its credential (shown only now), the server's base_url, the API reference's address and the address that revokes it.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_in_minutes": {
+            "description": "1-1440 (24 hours). Default 60. Never later than the calling key's own expiry.",
+            "maximum": 1440,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "A label for the key list. Default: Agent key.",
+            "maxLength": 80,
+            "type": "string"
+          },
+          "role": {
+            "description": "Default: the calling key's role. May be lower, never higher.",
+            "enum": [
+              "admin",
+              "user",
+              "viewer"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "name": "mint_api_key",
+      "route": "POST /api/keys/self/mint",
+      "title": "Make a short-lived key for an agent"
+    },
+    {
+      "adminOnly": false,
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
         "readOnlyHint": true,
         "title": "Your storage"
       },
-      "description": "How many bytes your files use, and your quota (0 is no limit).",
+      "description": "How many bytes your files use, and your quota (files.quota_bytes_per_user, always above 0).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {},

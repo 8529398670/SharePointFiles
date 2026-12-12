@@ -14,6 +14,7 @@ from typing import Any
 
 from app.core.db import BUCKET_META, BUCKET_MS_ACCOUNTS, BUCKET_SP_REMOTES, Store
 from app.models import deleted_long_ago, mark_deleted, to_iso, unmark_deleted, utc_now
+from app.models.user_data import register_user_data_not_copied
 
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
 NAME_RULE = "an account name is 1-40 letters, digits, dots, dashes or underscores, starting with a letter or digit"
@@ -165,3 +166,8 @@ def restore_account(store: Store, name: str, actor_id: int, owner_id: int | None
 
 def purge(store: Store) -> int:
     return store.delete_where(BUCKET_MS_ACCOUNTS, lambda _key, record: deleted_long_ago(record))
+
+
+# Microsoft sign-ins are credentials (refresh tokens): never copied to another
+# account and never mirrored. They belong to the instance, not to a person.
+register_user_data_not_copied("microsoft_accounts", "sign-in credentials of this instance; never copied or mirrored")

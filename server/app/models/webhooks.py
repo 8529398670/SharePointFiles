@@ -28,6 +28,13 @@ from app.models.users import RenameConflictError, get_owner_id
 EVENT_USER_CREATED = "user.created"
 EVENT_USER_DISABLED = "user.disabled"
 EVENT_USER_DELETED = "user.deleted"
+# POST /api/admin/users/{user_id}/copy-from (app/models/user_data.py), never on a
+# dry run.
+EVENT_USER_DATA_COPIED = "user.data_copied"
+# The mirror routes (app/routes/mirrors.py). A sync sends nothing: it runs
+# every 30 seconds.
+EVENT_MIRROR_CREATED = "mirror.created"
+EVENT_MIRROR_DELETED = "mirror.deleted"
 EVENT_API_KEY_CREATED = "api_key.created"
 EVENT_API_KEY_REVOKED = "api_key.revoked"
 EVENT_INVITE_LINK_CREATED = "invite_link.created"
@@ -48,6 +55,9 @@ EVENTS = [
     EVENT_USER_CREATED,
     EVENT_USER_DISABLED,
     EVENT_USER_DELETED,
+    EVENT_USER_DATA_COPIED,
+    EVENT_MIRROR_CREATED,
+    EVENT_MIRROR_DELETED,
     EVENT_API_KEY_CREATED,
     EVENT_API_KEY_REVOKED,
     EVENT_INVITE_LINK_CREATED,
@@ -209,7 +219,7 @@ def valid_webhook_target(url: object, events: object) -> bool:
     return all(event == ALL_EVENTS or event in EVENTS for event in events)
 
 
-def create_webhook(store: Store, secret_key: str, name: str, url: str, events: list[str], created_by: int) -> tuple[str, Webhook]:
+def create_webhook(store: Store, name: str, url: str, events: list[str], created_by: int) -> tuple[str, Webhook]:
     """Returns the signing secret exactly once, like a key: it can be
     recovered by the server, but no route ever shows it again."""
     if not valid_webhook(name, url, events):
@@ -220,7 +230,7 @@ def create_webhook(store: Store, secret_key: str, name: str, url: str, events: l
         name=name.strip(),
         url=url,
         events=list(events),
-        secret=encryption.xchacha_encrypt_string(encryption.subkey(secret_key, encryption.PURPOSE_WEBHOOKS), secret),
+        secret=encryption.xchacha_encrypt_string(encryption.subkey(store.root, encryption.PURPOSE_WEBHOOKS), secret),
         created_by=created_by,
         created_at=utc_now(),
     )
@@ -228,9 +238,15 @@ def create_webhook(store: Store, secret_key: str, name: str, url: str, events: l
     return secret, hook
 
 
-def open_secret(hook: Webhook, secret_key: str) -> str:
+def open_secret(store: Store, hook: Webhook) -> str:
     """The signing secret in the clear, for the sender."""
-    return encryption.xchacha_decrypt_string(encryption.subkey(secret_key, encryption.PURPOSE_WEBHOOKS), hook.secret)
+    return open_secret_with(store.root, hook)
+
+
+def open_secret_with(root: str, hook: Webhook) -> str:
+    """open_secret with root, the key of the database the webhook is stored
+    in."""
+    return encryption.xchacha_decrypt_string(encryption.subkey(root, encryption.PURPOSE_WEBHOOKS), hook.secret)
 
 
 def get_webhook(store: Store, webhook_id: str) -> Webhook | None:
@@ -304,14 +320,14 @@ def set_webhook_target(store: Store, webhook_id: str, url: str, events: list[str
     return store.update_value(BUCKET_WEBHOOKS, webhook_id, mutate) is not None and found
 
 
-def rotate_webhook_secret(store: Store, secret_key: str, webhook_id: str) -> str | None:
+def rotate_webhook_secret(store: Store, webhook_id: str) -> str | None:
     """Give an endpoint a new signing secret and return it, the only time it
     is shown, as with create_webhook. The old one stops at once and cannot
     come back. Each attempt is signed as it is sent, so a receiver that
     refuses deliveries until it has the new secret gets them on a retry. None
     when there is no such endpoint or it is deleted."""
     secret = "whsec_" + encryption.url_token(24)
-    sealed = encryption.xchacha_encrypt_string(encryption.subkey(secret_key, encryption.PURPOSE_WEBHOOKS), secret)
+    sealed = encryption.xchacha_encrypt_string(encryption.subkey(store.root, encryption.PURPOSE_WEBHOOKS), secret)
     found = False
 
     def mutate(record: Record) -> None:
@@ -374,9 +390,10 @@ class DeliveryNotFailed(Exception):
 def resend_delivery(store: Store, webhook_id: str, delivery_id: str) -> bool:
     """Queue a delivery that was given up on for another go, once the receiver
     is fixed. False when the endpoint has no such delivery. A new row, so the
-    failed attempts stay listed, but the same body, so its id still names one
-    event: a receiver that handled the event and only failed to answer can
-    tell this is the same one again."""
+    failed attempts stay listed, but the same body, so the payload's id still
+    names one event (this row's own id, and X-Webhook-Delivery, are new): a
+    receiver that handled the event and only failed to answer can tell this
+    is the same one again by that payload id."""
     record = store.get(BUCKET_WEBHOOK_DELIVERIES, delivery_id)
     if record is None:
         return False

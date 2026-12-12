@@ -102,7 +102,7 @@ const SpRemotes = {
     return Dom.el( "button" , {
       class: "btn btn-sm btn-outline-danger",
       text: I18n.get( "sharepoint.delete_button" ),
-      attrs: { type: "button" },
+      attrs: { type: "button", "data-write": "" },
       on: { click: async () => {
         try {
           await Undo.run( {
@@ -124,7 +124,7 @@ const SpRemotes = {
     if ( !this.admin ) return Dom.el( "td" , { text: text } );
     const id = "sp-remote-writable-" + remote.name.replace( /[^A-Za-z0-9_-]/g , "_" );
     const label = I18n.get( "sharepoint.writable_label" ).replace( "{name}" , () => remote.name );
-    const toggle = Dom.el( "input" , { class: "form-check-input" , attrs: { id: id , type: "checkbox" , role: "switch" , "aria-label": label , title: label } } );
+    const toggle = Dom.el( "input" , { class: "form-check-input" , attrs: { id: id , type: "checkbox" , role: "switch" , "aria-label": label , title: label , "data-write": "" } } );
     toggle.checked = remote.writable;
     toggle.addEventListener( "change" , async () => {
       const wanted = toggle.checked;

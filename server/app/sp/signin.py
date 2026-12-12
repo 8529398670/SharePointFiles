@@ -5,7 +5,8 @@ http://localhost:53682/, which on the admin's computer is a page that does not
 load. That is fine: the address it lands on carries the code. The admin pastes
 it back, and the server checks its state and trades the code for a refresh
 token. A started sign-in is kept in memory for ten minutes, so a restart means
-starting again.
+starting again. Pending sign-ins belong to one instance's SharePoint
+(sp.pending), so one instance can never finish another's.
 """
 from __future__ import annotations
 
@@ -32,7 +33,6 @@ class _Pending:
     expires: float
 
 
-_pending: dict[str, _Pending] = {}
 _lock = threading.Lock()
 
 
@@ -44,11 +44,11 @@ def start(sp: SharePoint, name: str, actor_id: int | None) -> str:
     state = secrets.token_urlsafe(24)
     now = time.time()
     with _lock:
-        for old in [s for s, p in _pending.items() if p.expires < now]:
-            del _pending[old]
-        if len(_pending) >= PENDING_MAX:
+        for old in [s for s, p in sp.pending.items() if p.expires < now]:
+            del sp.pending[old]
+        if len(sp.pending) >= PENDING_MAX:
             raise SPFError("Too many sign-ins started; finish or wait for one", "busy")
-        _pending[state] = _Pending(name, actor_id, now + PENDING_SECONDS)
+        sp.pending[state] = _Pending(name, actor_id, now + PENDING_SECONDS)
     return authorize_url(app, redirect_uri(sp.settings.get().sharepoint.redirect_port), state)
 
 
@@ -62,7 +62,7 @@ def finish(sp: SharePoint, pasted: str) -> tuple[str, str, bool]:
     if "code" not in got or "state" not in got:
         raise SPFError("Paste the whole address the browser ended on: it starts http://localhost and has code= in it", "bad_signin")
     with _lock:
-        pending = _pending.pop(got["state"], None)
+        pending = sp.pending.pop(got["state"], None)
     if pending is None or pending.expires < time.time():
         raise SPFError("That sign-in is not one started here, or it is more than ten minutes old: start again", "bad_signin")
     app = sp.app(write=sp.settings.get().sharepoint.write_enabled)

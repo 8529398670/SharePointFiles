@@ -262,7 +262,9 @@ class SetClientSecret(RequestType):
 def set_client_secret(request: Request, body: SetClientSecret) -> OkReply:
     refuse_key_born(request)
     ms_app.set_secret(get_store(request), body.client_secret, actor_id(request))
-    get_sharepoint(request)._tokens.clear()
+    sp = get_sharepoint(request)
+    with sp._guard:
+        sp._tokens.clear()
     audit(request, KIND_ADMIN, "Microsoft client secret set")
     return OkReply(ok=True)
 
@@ -308,7 +310,7 @@ def import_config(request: Request, body: ImportConfig) -> ImportReply:
         "accounts": added, "remotes": [r["name"] for r in result["remotes"] if r["status"] != "skipped"],
     })
     for name in added:
-        request.app.state.webhooks.emit(webhooks.EVENT_MS_ACCOUNT_ADDED, {"account": name, "source": "import"}, actor=webhook_actor(request))
+        request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_MS_ACCOUNT_ADDED, {"account": name, "source": "import"}, actor=webhook_actor(request))
     return ImportReply(
         accounts=[ImportedAccount(**a) for a in result["accounts"]],
         remotes=[ImportedRemote(**r) for r in result["remotes"]],
@@ -363,5 +365,5 @@ def finish_signin(request: Request, body: FinishSignIn) -> FinishSignInReply:
     with sp_errors():
         name, username, created = signin.finish(sp, body.address)
     audit(request, KIND_ADMIN, "Microsoft account signed in", {"account": name, "created": created})
-    request.app.state.webhooks.emit(webhooks.EVENT_MS_ACCOUNT_ADDED, {"account": name, "source": "sign-in"}, actor=webhook_actor(request))
+    request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_MS_ACCOUNT_ADDED, {"account": name, "source": "sign-in"}, actor=webhook_actor(request))
     return FinishSignInReply(account=name, username=username, created=created)

@@ -88,7 +88,7 @@ class SharePointRenderTest(RoutesTestCase):
         super().setUp()
         ms_accounts.save_login(self.store, "school", "refresh", "me@school.edu", None, "import")
         self.graph = RenderGraph()
-        self.app.state.sharepoint.graph = lambda name: self.graph
+        self.app.state.sharepoints.for_store(self.store).graph = lambda name: self.graph
 
     def render(self, **query: str) -> tuple[int, Any]:
         query = {"drive_id": DRIVE, "item_id": ITEM, "account": "school", **query}

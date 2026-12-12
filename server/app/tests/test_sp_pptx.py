@@ -84,7 +84,7 @@ class SharePointPptxTest(RoutesTestCase):
         super().setUp()
         ms_accounts.save_login(self.store, "school", "refresh", "me@school.edu", None, "import")
         self.graph = FakeGraph()
-        sp = self.app.state.sharepoint
+        sp = self.app.state.sharepoints.for_store(self.store)
         sp.graph = lambda name: self.graph
         self.fetch = FakeRange()
         patcher = mock.patch("sharepointfiles.pptx.requests", self.fetch)

@@ -149,7 +149,7 @@ def forget_listings(sp: SharePoint, drive_id: str) -> None:
 def send(request: Request, file: file_models.File, write) -> dict:
     """write(chunks, size) with the file's plain bytes, read a piece at a time."""
     try:
-        reader = file_models.FileReader(get_config(request), file)
+        reader = file_models.FileReader(get_store(request), file)
     except file_models.FileMissingError:
         raise Refused(409, "that file's bytes are missing on this server: upload it again") from None
     try:

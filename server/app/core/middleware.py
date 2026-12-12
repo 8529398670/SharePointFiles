@@ -63,6 +63,11 @@ PLAIN_HEADERS = {
     "cross-origin-opener-policy": "same-origin",
     "cross-origin-resource-policy": "same-origin",
     "x-dns-prefetch-control": "off",
+    "x-xss-protection": "0",
+    "cross-origin-embedder-policy": "require-corp",
+    "origin-agent-cluster": "?1",
+    "x-download-options": "noopen",
+    "x-permitted-cross-domain-policies": "none",
     # Every app built from this template is private, and robots.txt only
     # asks: this covers a crawler that reaches a page anyway.
     "x-robots-tag": "noindex, nofollow",
@@ -213,7 +218,7 @@ def static_asset(method: str, path: str) -> bool:
     contain a dot, which is why those are ruled out first."""
     if method not in ("GET", "HEAD"):
         return False
-    if path.startswith(("/api/", "/login/", "/join/", "/mcp")):
+    if path.startswith(("/api/", "/login/", "/join/", "/view/", "/mcp")):
         return False
     return posixpath.splitext(path)[1] != ""
 
@@ -222,6 +227,7 @@ def static_asset(method: str, path: str) -> bool:
 # each of those calls takes a PIN or mints an account.
 SIGN_IN_PATHS = frozenset({
     "/api/login",
+    "/api/view",
     "/api/login/two-factor",
     "/api/login/password",
     "/api/join/info",

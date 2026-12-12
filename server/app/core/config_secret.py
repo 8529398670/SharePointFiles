@@ -96,6 +96,10 @@ def write_secret(path: Path, key: str) -> None:
 # on one filesystem.
 ROTATION_DIR_NAME = ".rotate"
 ROTATION_MARKER = "pending"
+# Inside the staging folder: every database (control.db, each instance's
+# app.db, and each instance's log files), at its path relative to the app
+# directory.
+ROTATION_DATABASES = "databases"
 # Beside secret.key.
 SECRET_NEXT_SUFFIX = ".next"
 SECRET_RETIRED_SUFFIX = ".retired-"
@@ -130,12 +134,17 @@ def finish_rotation_data(app_dir: Path, database_path: Path, logs_dir: Path) -> 
     log onto the new file and corrupt it."""
     directory = rotation_dir(app_dir)
     database_path = Path(database_path)
-    staged = directory / database_path.name
-    if staged.is_file():
-        for extension in ("-wal", "-shm"):
-            database_path.with_name(database_path.name + extension).unlink(missing_ok=True)
-        os.replace(staged, database_path)
-        sync_dir(database_path.parent)
+    databases = directory / ROTATION_DATABASES
+    if databases.is_dir():
+        for staged in sorted(path for path in databases.rglob("*") if path.is_file() and not path.is_symlink()):
+            relative = staged.relative_to(databases)
+            live = database_path if relative == Path(database_path.name) else Path(app_dir) / relative
+            if staged.suffix == ".db":
+                for extension in ("-wal", "-shm"):
+                    live.with_name(live.name + extension).unlink(missing_ok=True)
+            live.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            os.replace(staged, live)
+            sync_dir(live.parent)
     staged_logs = directory / config.LOGS_DIR_NAME
     if staged_logs.is_dir():
         for entry in sorted(staged_logs.iterdir()):
@@ -267,8 +276,8 @@ def resolve_secret(file: config.File, config_path: Path, database_path: Path) ->
       config.yaml must match it (an interrupted migration) and is removed; a
       different one stops everything.
     - server.secret_key and no secret.key: an older config.yaml. Move it.
-    - neither: a fresh install gets a new key. One with a database does not
-      -- a new key cannot read it, so the old one has to come back.
+    - neither: a fresh install gets a new key. One with data (control.db,
+      instances/ or the older app.db) does not -- a new key cannot read it, so the old one has to come back.
 
     Inside the container nothing is written: config/ belongs to the host, and
     docker/run.sh does the move there before it starts anything."""
@@ -302,9 +311,10 @@ def resolve_secret(file: config.File, config_path: Path, database_path: Path) ->
         return state
     if in_container():
         raise ConfigError(f"no secret key at {secret_path} -- docker/run.sh mounts the project's config/secret.key there")
-    if Path(database_path).is_file():
+    found = config.find_data(Path(database_path).parent, Path(database_path))
+    if found is not None:
         raise ConfigError(
-            f"no secret key at {secret_path}, and {database_path} exists.\n"
+            f"no secret key at {secret_path}, and {found} exists.\n"
             "  Restore secret.key from your backup -- a new key cannot read existing data."
         )
     state.key = generate_secret()

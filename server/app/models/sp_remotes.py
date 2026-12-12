@@ -15,6 +15,7 @@ from typing import Any
 
 from app.core.db import BUCKET_MS_ACCOUNTS, BUCKET_SP_REMOTES, Store
 from app.models import deleted_long_ago, mark_deleted, to_iso, unmark_deleted, utc_now
+from app.models.user_data import register_user_data_not_copied
 
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$")
 NAME_RULE = "a remote name is 1-60 letters, digits, dots, dashes or underscores, starting with a letter or digit, and not \"me\""
@@ -135,3 +136,8 @@ def restore_remote(store: Store, name: str, actor_id: int, owner_id: int | None)
 
 def purge(store: Store) -> int:
     return store.delete_where(BUCKET_SP_REMOTES, lambda _key, record: deleted_long_ago(record))
+
+
+# Remotes name a drive and the Microsoft account that reads it. They belong to
+# the instance, not to a person, and carry the write permission an admin gave.
+register_user_data_not_copied("sharepoint_remotes", "set up by an admin for the whole instance, tied to its Microsoft sign-ins; never copied or mirrored")

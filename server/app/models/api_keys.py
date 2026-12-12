@@ -38,7 +38,7 @@ from app.core import encryption
 from app.core.db import BUCKET_API_KEYS, BUCKET_USERS, Record, Store, Transaction
 from app.models import RestoreGoneError, deleted_long_ago, from_iso, mark_deleted, to_iso, unmark_deleted, utc_now
 from app.models import login_tokens
-from app.models.sessions import split_credential
+from app.models.sessions import DUMMY_SHA256, join_credential, split_credential
 from app.models.users import (
     KIND_SERVICE,
     ROLE_ADMIN,
@@ -86,6 +86,15 @@ API_KEY_RETENTION = timedelta(days=30)
 # deliberately; this only stops a typo from producing a date so far out that
 # it is the same thing by accident.
 API_KEY_MAX_DAYS = 3650
+
+# How many live agent keys one key holds, so an agent stuck in a loop cannot
+# fill the account's 25 with them.
+AGENT_KEY_MAX_PER_PARENT = 5
+
+# An agent key's life: an hour unless asked, a day at most. Short is the
+# point: it is a key for one job, not a standing integration.
+AGENT_KEY_DEFAULT_TTL_SECONDS = 60 * 60
+AGENT_KEY_MAX_TTL_SECONDS = 24 * 60 * 60
 
 
 class APIKeyError(Exception):
@@ -168,6 +177,16 @@ class APIKeyNotOwnerError(APIKeyError):
         super().__init__("only the owner can let a key mint keys")
 
 
+class AgentKeyMintsError(APIKeyError):
+    def __init__(self) -> None:
+        super().__init__("an agent key cannot make agent keys")
+
+
+class AgentKeyLimitError(APIKeyError):
+    def __init__(self) -> None:
+        super().__init__("this key already has the maximum number of live agent keys -- revoke one or let it expire")
+
+
 class APIKeyForAdminError(APIKeyError):
     """Only the owner mints a key that acts as another admin."""
 
@@ -210,6 +229,10 @@ class APIKey:
     # The key that minted this one, "" when a person or a shell did. Revoking
     # or deleting that key revokes this one too (revoke_minted_tx).
     minted_by_key: str = ""
+    # A key another key made for itself (mint_agent_key): the short-lived key
+    # an agent on MCP asks for, so it can call the HTTP API directly. It always
+    # has minted_by_key, and never makes agent keys itself.
+    agent_key: bool = False
 
     @property
     def revoked(self) -> bool:
@@ -247,6 +270,7 @@ class APIKey:
             "may_sign_in": self.may_sign_in,
             "may_mint_keys": self.may_mint_keys,
             "minted_by_key": self.minted_by_key,
+            "agent_key": self.agent_key,
         }
 
     @classmethod
@@ -267,6 +291,7 @@ class APIKey:
             may_sign_in=bool(record.get("may_sign_in", False)),
             may_mint_keys=bool(record.get("may_mint_keys", False)),
             minted_by_key=record.get("minted_by_key") or "",
+            agent_key=bool(record.get("agent_key", False)),
         )
 
 
@@ -301,9 +326,8 @@ def narrow_role(account_role: str, key_role: str) -> str:
     trusting what was stored, is what makes demotion work. If an admin mints
     an admin key and later becomes an ordinary user, the row still says admin
     -- and every request it authenticates is treated as a user. A viewer
-    account's admin key acts as a viewer."""
-    if not valid_role(key_role):
-        key_role = ROLE_USER
+    account's admin key acts as a viewer. A stored role that is not one of
+    the three fails closed to viewer (lower_role)."""
     return lower_role(account_role, key_role)
 
 
@@ -350,6 +374,23 @@ def cap_at_parent_tx(tx: Transaction, key: APIKey) -> None:
         key.expires_at = parent.expires_at
 
 
+def agent_key_allowed_tx(tx: Transaction, parent_id: str) -> None:
+    """mint_agent_key's own rules, inside the issuing transaction so that five
+    concurrent calls cannot all see four live agent keys and all make a fifth."""
+    record = tx.get(BUCKET_API_KEYS, parent_id)
+    if record is None:
+        raise ParentKeyDeadError()
+    if APIKey.from_record(record).agent_key:
+        raise AgentKeyMintsError()
+    live = 0
+    for _, other in tx.all(BUCKET_API_KEYS):
+        stored = APIKey.from_record(other)
+        if stored.agent_key and stored.minted_by_key == parent_id and stored.live:
+            live += 1
+    if live >= AGENT_KEY_MAX_PER_PARENT:
+        raise AgentKeyLimitError()
+
+
 def key_born_session_dead(store: Store, minted_by_key: str) -> bool:
     """True for a session a key's login link opened (Session.minted_by_key)
     once that key no longer works. Revoking or deleting the key already
@@ -362,7 +403,7 @@ def key_born_session_dead(store: Store, minted_by_key: str) -> bool:
     return record is None or not APIKey.from_record(record).live
 
 
-def issue_api_key(store: Store, user_id: int, name: str, role: str, ttl_seconds: int, created_by: int | None = None, minted_by_key: str = "", minting: bool = False) -> tuple[str, APIKey]:
+def issue_api_key(store: Store, user_id: int, name: str, role: str, ttl_seconds: int, created_by: int | None = None, minted_by_key: str = "", minting: bool = False, agent: bool = False) -> tuple[str, APIKey]:
     """Returns (credential, key). The credential exists exactly once, here: it
     is never stored and cannot be recovered -- if it is lost, revoke the key
     and mint another.
@@ -373,7 +414,8 @@ def issue_api_key(store: Store, user_id: int, name: str, role: str, ttl_seconds:
     for explicitly; the default comes from configuration.
 
     minting is mint_api_key's: the owner's account is refused outright and a
-    role above the account's is capped to it rather than refused."""
+    role above the account's is capped to it rather than refused. agent is
+    mint_agent_key's."""
     # The owner is loaded inside the transaction below rather than taking the
     # caller's word for the role. Every route into this function -- the HTTP
     # API and the CLI -- then gets the same ceiling without each having to
@@ -394,6 +436,7 @@ def issue_api_key(store: Store, user_id: int, name: str, role: str, ttl_seconds:
         expires_at=now + timedelta(seconds=ttl_seconds) if ttl_seconds > 0 else None,
         created_by=created_by,
         minted_by_key=minted_by_key,
+        agent_key=agent,
     )
 
     # The owner check, the quota check, and the insert share one transaction.
@@ -406,6 +449,8 @@ def issue_api_key(store: Store, user_id: int, name: str, role: str, ttl_seconds:
             raise APIKeyOwnerError(user_id)
         owner = User.from_record(owner_record)
         cap_at_parent_tx(tx, key)
+        if agent:
+            agent_key_allowed_tx(tx, minted_by_key)
         if minting:
             if owner_id_tx(tx) == user_id:
                 raise APIKeyForOwnerError()
@@ -431,7 +476,7 @@ def issue_api_key(store: Store, user_id: int, name: str, role: str, ttl_seconds:
             tx.delete(BUCKET_API_KEYS, existing.id)
 
         tx.put(BUCKET_API_KEYS, key_id, key.to_record())
-    return f"{key_id}.{secret}", key
+    return join_credential(store, key_id, secret), key
 
 
 def load_api_key(store: Store, credential: str) -> tuple[APIKey, User] | None:
@@ -446,13 +491,15 @@ def load_api_key(store: Store, credential: str) -> tuple[APIKey, User] | None:
     integration, and tearing every integration's credential down because
     someone was disabled for an afternoon is a footgun with no security gain
     -- the check below already refuses the request either way."""
-    parts = split_credential(credential)
+    parts = split_credential(store, credential)
     if parts is None:
         return None
     key_id, secret = parts
 
     record = store.get(BUCKET_API_KEYS, key_id)
     if record is None:
+        # The same hash work as a wrong secret (spec INST-15).
+        encryption.constant_time_equal(DUMMY_SHA256, encryption.sha256_hex(secret))
         return None
     key = APIKey.from_record(record)
 
@@ -576,8 +623,12 @@ def revoke_minted_tx(tx: Transaction, key_id: str) -> int:
                 continue
             seen.add(child_id)
             queue.append(child_id)
-            if record.get("revoked_at") is None and record.get("deleted_at") is None:
+            if record.get("revoked_at") is None:
+                # A deleted child is revoked too, so restoring it later does
+                # not bring it back. Both key rights go with it.
                 record["revoked_at"] = now
+                record["may_sign_in"] = False
+                record["may_mint_keys"] = False
                 tx.put(BUCKET_API_KEYS, child_id, record)
                 revoked += 1
             login_tokens.void_links_minted_by_key(tx, child_id)
@@ -703,7 +754,10 @@ def set_api_key_mint_keys(store: Store, key_id: str, user_id: int, on: bool) -> 
         account = tx.get(BUCKET_USERS, key.user_id) or {}
         if key.user_id != user_id and account.get("kind") != KIND_SERVICE:
             return None
-        if owner_id_tx(tx) != user_id:
+        # Inside an instance, an instance admin may do it to their own keys
+        # too (spec INST-29); a service account's stay the owner's.
+        own_instance_admin = key.user_id == user_id and bool(account) and User.from_record(account).is_instance_admin and not User.from_record(account).disabled
+        if owner_id_tx(tx) != user_id and not own_instance_admin:
             raise APIKeyNotOwnerError()
         if on:
             if not key.live:
@@ -725,6 +779,21 @@ def mint_api_key(store: Store, actor_id: int, minted_by_key: str, user_id: int, 
     issue_api_key's (only the owner mints for another admin)."""
     created_by = None if actor_id == user_id else actor_id
     return issue_api_key(store, user_id, name, role, ttl_seconds, created_by=created_by, minted_by_key=minted_by_key, minting=True)
+
+
+def mint_agent_key(store: Store, parent: APIKey, name: str, role: str, ttl_seconds: int) -> tuple[str, APIKey]:
+    """A key making a short-lived key for itself, for an agent on MCP to call
+    the HTTP API with (spec KEY-31). parent is the calling key; the new key
+    acts as the same account, records parent as minted_by_key (so it dies with
+    it, and never outlives it), and is marked agent_key. The role is the
+    caller's to choose and check against the parent's effective role; the
+    account's ceiling still applies here as for every key.
+
+    - an agent key cannot make one (AgentKeyMintsError);
+    - a key holds at most AGENT_KEY_MAX_PER_PARENT live ones (AgentKeyLimitError);
+    - it never gets may_mint_keys or may_sign_in: those refuse a key with
+      minted_by_key."""
+    return issue_api_key(store, parent.user_id, name, role, ttl_seconds, minted_by_key=parent.id, agent=True)
 
 
 def delete_api_key(store: Store, key_id: str, actor_id: int | None) -> bool:
@@ -826,4 +895,4 @@ def rotate_api_key(store: Store, key_id: str) -> tuple[str, APIKey]:
             raise APIKeyRotateDeadError()
         key.secret_hash = encryption.sha256_hex(secret)
         tx.put(BUCKET_API_KEYS, key_id, key.to_record())
-    return f"{key_id}.{secret}", key
+    return join_credential(store, key_id, secret), key

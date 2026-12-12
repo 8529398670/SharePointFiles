@@ -1,6 +1,7 @@
 """Server-sent events: the event format, a hub of connected clients, and the
 response that streams to one of them. server/stream/stream.go is the same
-thing for the Go template.
+thing for the Go template. app/core/changes.py is built on it, and is what a
+screen should use; the Logs screen's Live button uses it directly.
 
 No library: the format is a few lines of text, and writing it here is also
 where data is kept from forging a field (event()).
@@ -9,13 +10,16 @@ A hub fans one event out to its clients. Each client has a small queue, and an
 event that does not fit is dropped rather than waited for, so one stalled
 browser costs itself an update and costs the sender nothing. That suits what
 goes through here, which says "something changed" and not what: the next one
-says the same thing. A hub takes a limited number of clients, because an open
+says the same thing, and a client that lost any is sent one "changed" once its
+queue has emptied, so losing some loses nothing. A hub takes a limited number of clients, because an open
 stream holds a connection for as long as it lives.
 
 An open stream is also a request that was authorised once, possibly hours ago.
 So every tick it is asked again, and ends when the answer is no.
 
-Everything but publish_from_thread runs on the event loop.
+Everything but publish_from_thread runs on the event loop. For a set of hubs
+kept by key (Hubs), a thread passes the key: loop.call_soon_threadsafe(hubs.publish, key, message).
+For every hub at once, it is hubs.publish_all in the same way.
 """
 from __future__ import annotations
 
@@ -63,15 +67,22 @@ PING = b": ping\n\n"
 
 
 class Client:
-    def __init__(self) -> None:
+    def __init__(self, accept: Callable[[str, str], bool] | None = None) -> None:
         # None means the hub has closed: stop.
         self.queue: asyncio.Queue[bytes | None] = asyncio.Queue(maxsize=CLIENT_QUEUE_SIZE)
+        # When set, asked about each event (its name and data): False and this
+        # client never hears it.
+        self.accept = accept
+        # Set when an event was dropped for a full queue.
+        self.missed = False
 
-    def offer(self, message: bytes) -> None:
+    def offer(self, message: bytes, name: str = "", data: str = "") -> None:
+        if self.accept is not None and not self.accept(name, data):
+            return
         try:
             self.queue.put_nowait(message)
         except asyncio.QueueFull:
-            pass
+            self.missed = True
 
     def close(self) -> None:
         """Make room if it has to: this one message is never dropped."""
@@ -89,20 +100,23 @@ class Hub:
         self.tick_seconds = TICK_SECONDS
         self.send_timeout_seconds = SEND_TIMEOUT_SECONDS
 
-    def join(self) -> Client | None:
-        """A slot, or None when there is none to give."""
+    def join(self, accept: Callable[[str, str], bool] | None = None) -> Client | None:
+        """A slot, or None when there is none to give. accept is the client's
+        filter (Client.accept)."""
         if self.closed or len(self.clients) >= self.max_clients:
             return None
-        client = Client()
+        client = Client(accept)
         self.clients.add(client)
         return client
 
     def leave(self, client: Client) -> None:
         self.clients.discard(client)
 
-    def publish(self, message: bytes) -> None:
+    def publish(self, message: bytes, name: str = "", data: str = "") -> None:
+        """Send to everyone connected who accepts it. name and data are what a
+        client's filter is asked about, and are those of message."""
         for client in self.clients:
-            client.offer(message)
+            client.offer(message, name, data)
 
     def close(self) -> None:
         """End every stream. Part of stopping the server, so that an open one
@@ -110,6 +124,49 @@ class Hub:
         self.closed = True
         for client in self.clients:
             client.close()
+
+
+class Hubs:
+    """One Hub per key, each made on first use: the Logs screen has one per
+    scope, so a page hears only its own log change and one instance's open
+    pages never take another's places (spec INST-29). Everything on the event
+    loop, like Hub."""
+
+    def __init__(self, max_clients: int = MAX_CLIENTS) -> None:
+        self.max_clients = max_clients
+        self.hubs: dict[str, Hub] = {}
+        self.closed = False
+
+    def for_key(self, key: str) -> Hub:
+        """key's hub, made now if it is new. After close it is a closed hub,
+        which refuses everyone."""
+        hub = self.hubs.get(key)
+        if hub is not None:
+            return hub
+        hub = Hub(self.max_clients)
+        if self.closed:
+            hub.close()
+            return hub
+        self.hubs[key] = hub
+        return hub
+
+    def publish(self, key: str, message: bytes, name: str = "", data: str = "") -> None:
+        """Send to everyone on key's hub, if anyone ever was."""
+        hub = self.hubs.get(key)
+        if hub is not None:
+            hub.publish(message, name, data)
+
+    def publish_all(self, message: bytes, name: str = "", data: str = "") -> None:
+        """Send to everyone on every hub: for something that belongs to no one
+        scope, like the server's background jobs."""
+        for hub in list(self.hubs.values()):
+            hub.publish(message, name, data)
+
+    def close(self) -> None:
+        """Close every hub, and any made later."""
+        self.closed = True
+        for hub in list(self.hubs.values()):
+            hub.close()
 
 
 def publish_from_thread(loop: asyncio.AbstractEventLoop, hub: Hub, message: bytes) -> None:
@@ -186,3 +243,8 @@ class EventStream(StreamingResponse):
             if message is None:
                 return
             yield message
+            # Something was dropped while the queue was full: now that it has
+            # emptied, one "changed" makes the page look again at everything.
+            if self.client.missed and self.client.queue.empty():
+                self.client.missed = False
+                yield CHANGED

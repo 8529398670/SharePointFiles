@@ -10,8 +10,9 @@ the mode off. Their API keys are refused like anyone's, as on every owner
 route: see RequireOwner. Go's twin is server/routes/maintenance.go and
 server/middleware/maintenance.go.
 
-It sits inside LoadActor because it has to know who is asking, and inside
-RequestLog so a refusal is logged like any other answer. `manage` never comes
+It sits inside LoadActor because it has to know who is asking, inside
+RequestLog so a refusal is logged like any other answer, and in front of
+ViewOnly so a viewer's write meets the 503, not the 403. `manage` never comes
 through here.
 """
 from __future__ import annotations
@@ -26,7 +27,9 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from app.core import error_page
 from app.core.config_live import Holder
 from app.core.db import Store
+from app.core.error_codes import CODE_MAINTENANCE, error_body
 from app.core.middleware import static_asset
+from app.core.security import bound_store
 from app.models import users
 
 MAINTENANCE_NONE = "none"
@@ -79,17 +82,18 @@ def allows(mode: str, method: str, path: str) -> bool:
     return method in ("GET", "HEAD")
 
 
-def owner_session(store: Store, actor: Any) -> bool:
-    """Fails closed: no session, no exemption."""
-    if actor is None or actor.session is None:
+def owner_session(store: Store | None, actor: Any) -> bool:
+    """Fails closed: no session, no exemption. store is the database the
+    request is bound to: the owner is the control owner there, or the seat
+    inside an instance (spec INST-21)."""
+    if actor is None or actor.session is None or store is None:
         return False
     return actor.user.id == users.get_owner_id(store)
 
 
 class Maintenance:
-    def __init__(self, app: ASGIApp, store: Store, settings: Holder) -> None:
+    def __init__(self, app: ASGIApp, settings: Holder) -> None:
         self.app = app
-        self.store = store
         self.settings = settings
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -101,12 +105,12 @@ class Maintenance:
         if allows(mode, request.method, request.url.path):
             await self.app(scope, receive, send)
             return
-        if await run_in_threadpool(owner_session, self.store, getattr(request.state, "actor", None)):
+        if await run_in_threadpool(owner_session, bound_store(request), getattr(request.state, "actor", None)):
             await self.app(scope, receive, send)
             return
         headers = {"retry-after": str(RETRY_SECONDS)}
         if error_page.wanted(request):
             response = error_page.response(request, 503, headers=headers)
         else:
-            response = JSONResponse({"error": "this app is in maintenance mode", "maintenance": mode}, status_code=503, headers=headers)
+            response = JSONResponse(error_body(503, "this app is in maintenance mode", CODE_MAINTENANCE, maintenance=mode), status_code=503, headers=headers)
         await response(scope, receive, send)

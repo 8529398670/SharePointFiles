@@ -1,6 +1,10 @@
 """Microsoft sign-ins for the accounts this server holds, and Graph clients
 made from them.
 
+One SharePoint serves one instance (its own database, so its own accounts,
+tokens and listing cache); SharePoints hands out the right one for a request's
+store. Nothing here is shared between instances.
+
 Access tokens live only in memory, one per account (and a second, with the
 write scopes, for an account that has written), reused until five minutes
 before they expire, so a burst of requests costs one refresh rather than one
@@ -24,8 +28,10 @@ from sharepointfiles.errors import SPFError
 from sharepointfiles.graph import Graph
 
 from app.core.config_live import Holder
+from app.core import webhooks as core_webhooks
 from app.core.db import Store
 from app.models import ms_accounts, ms_app
+from app.models import webhooks as webhook_models
 
 # Reuse an access token until this long before it expires.
 EARLY_SECONDS = 300
@@ -50,6 +56,8 @@ class SharePoint:
         # Recursive listings, kept briefly so their pages come from one walk.
         self.walks: dict[tuple, tuple[float, Any]] = {}
         self.walks_lock = threading.Lock()
+        # Microsoft sign-ins started and not yet finished (app/sp/signin.py), by state.
+        self.pending: dict[str, Any] = {}
 
     # --- the Microsoft app -------------------------------------------------
 
@@ -142,3 +150,27 @@ class SharePoint:
                 failed.append(f"{name}: {refusal.reason}")
         ok = len(names) - len(failed)
         return f"{ok} of {len(names)} Microsoft accounts refreshed", "; ".join(failed)
+
+
+class SharePoints:
+    """One SharePoint per database, made when first asked for and keyed by the
+    database's scope (its instance id, or "c" for control.db), so a token, a
+    lock or a cached listing is never seen from another instance."""
+
+    def __init__(self, settings: Holder, dispatcher: core_webhooks.Dispatcher | None = None) -> None:
+        self.settings, self.dispatcher = settings, dispatcher
+        self._by_scope: dict[str, SharePoint] = {}
+        self._guard = threading.Lock()
+
+    def for_store(self, store: Store) -> SharePoint:
+        with self._guard:
+            found = self._by_scope.get(store.scope)
+            if found is None:
+                found = SharePoint(store, self.settings)
+                if self.dispatcher is not None:
+                    found.on_failure = lambda name, _detail, s=found: self.dispatcher.emit(
+                        s.store, webhook_models.EVENT_MS_ACCOUNT_FAILED, {"account": name})
+                self._by_scope[store.scope] = found
+            # The database may have been opened again (a restore): use the live handle.
+            found.store = store
+            return found

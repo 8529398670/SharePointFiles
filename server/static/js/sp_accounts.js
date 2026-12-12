@@ -58,7 +58,7 @@ const SpAccounts = {
     return Dom.el( "button" , {
       class: "btn btn-sm btn-outline-" + tone,
       text: I18n.get( key ),
-      attrs: { type: "button" },
+      attrs: { type: "button", "data-write": "" },
       on: { click: onClick },
     } );
   },
