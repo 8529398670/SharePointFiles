@@ -2162,12 +2162,12 @@ Set the Microsoft app's client secret
 
 Import a sharepointfiles config.yaml
 
-Bring the accounts and remotes of a sharepointfiles CLI config.yaml over. Each account's sign-in is checked first, with this server's read-only scopes; only ones that work are saved.
+Bring the accounts and remotes of a sharepointfiles CLI config.yaml over. Each account's sign-in is checked first, with this server's read-only scopes; only ones that work are saved. The remotes become user_id's own (default yours).
 
 |  |  |
 |---|---|
 | Who may call | browser session only, admins |
-| Errors | 400, 401, 403, 409, 429, 503 |
+| Errors | 400, 401, 403, 404, 409, 429, 503 |
 
 **Request body**
 
@@ -2176,6 +2176,7 @@ Bring the accounts and remotes of a sharepointfiles CLI config.yaml over. Each a
 | `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
 | `replace_remotes` | boolean | no |  | Replace a remote of the same name that reads another drive. Default: keep it. |
 | `text` | string | yes | 1 to 1000000 characters | A sharepointfiles config/config.yaml, as text. |
+| `user_id` | integer | no | at least 0 | Whose remote: an account's id. Default: your own. |
 
 **Reply 200**: Success
 
@@ -2197,7 +2198,7 @@ Bring the accounts and remotes of a sharepointfiles CLI config.yaml over. Each a
 
 Add a remote
 
-Name a drive so it can be read as a target: an account's OneDrive, any drive by id, or a library on a SharePoint site. A remote of the same name is replaced.
+Name a drive so one person (user_id, default you) can read it as a target: an account's OneDrive, any drive by id, or a library on a SharePoint site. Only that person sees and uses it. Their remote of the same name is replaced.
 
 |  |  |
 |---|---|
@@ -2217,6 +2218,7 @@ Name a drive so it can be read as a target: an account's OneDrive, any drive by 
 | `library` | string | no | at most 200 characters | For kind site: the library's name, when the site has several. |
 | `name` | string | yes | 1 to 60 characters | The remote's name: letters, digits, dots, dashes and underscores. Not me. |
 | `site` | string | no | at most 400 characters | For kind site: sites/MyLab. |
+| `user_id` | integer | no | at least 0 | Whose remote: an account's id. Default: your own. |
 
 **Reply 200**: Success
 
@@ -2248,6 +2250,7 @@ Stop naming a drive. Nothing on the drive changes. It can be put back for ten mi
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `user_id` | integer | no | at least 0 | Whose remote: an account's id. Default: your own. |
 
 **Reply 200**: Success
 
@@ -2278,6 +2281,7 @@ Undo deleting a remote, within ten minutes of it.
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `user_id` | integer | no | at least 0 | Whose remote: an account's id. Default: your own. |
 
 **Reply 200**: Success
 
@@ -2307,6 +2311,7 @@ Let users and admins upload into the remote's drive and replace files there (POS
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `user_id` | integer | no | at least 0 | Whose remote: an account's id. Default: your own. |
 | `writable` | boolean | yes |  | true: the remote takes uploads while sharepoint.write_enabled is on. false: read-only again. |
 
 **Reply 200**: Success
@@ -2458,7 +2463,9 @@ Runs POST /api/admin/sp/remotes/{name}/delete once per item: items holds each on
 | `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
 | `items` | array of object | yes |  | One entry per thing to change: its id, and any field that differs from shared. |
 | `items[].name` | string | yes | 1 to 60 characters | The remote's name. |
+| `items[].user_id` | integer | no | at least 0 | Whose remote: an account's id. Default: your own. |
 | `shared` | object | no |  | Fields every item gets, unless the item sets its own. |
+| `shared.user_id` | integer | no | at least 0 | Whose remote: an account's id. Default: your own. |
 
 **Reply 200**: Success
 
@@ -2483,7 +2490,9 @@ Runs POST /api/admin/sp/remotes/{name}/restore once per item: items holds each o
 | `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
 | `items` | array of object | yes |  | One entry per thing to change: its id, and any field that differs from shared. |
 | `items[].name` | string | yes | 1 to 60 characters | The remote's name. |
+| `items[].user_id` | integer | no | at least 0 | Whose remote: an account's id. Default: your own. |
 | `shared` | object | no |  | Fields every item gets, unless the item sets its own. |
+| `shared.user_id` | integer | no | at least 0 | Whose remote: an account's id. Default: your own. |
 
 **Reply 200**: Success
 
@@ -2769,13 +2778,13 @@ The text on every slide of a .pptx, or with detail=layout everything needed to r
 
 List remotes
 
-The named drives (SharePoint libraries and OneDrives), a page at a time.
+Your own named drives (SharePoint libraries and OneDrives), a page at a time. Each person has their own remotes; an admin may list another person's with user_id.
 
 |  |  |
 |---|---|
 | Who may call | browser session or API key, anyone signed in |
 | MCP tool | [`sp_list_remotes`](mcp.md#sp_list_remotes) |
-| Errors | 400, 401, 429, 503 |
+| Errors | 400, 401, 403, 429, 503 |
 
 **Parameters**
 
@@ -2783,6 +2792,7 @@ The named drives (SharePoint libraries and OneDrives), a page at a time.
 |---|---|---|---|---|---|
 | `limit` | query | integer | no | 1 to 1000; default `200` | Rows to return. Default 200. |
 | `offset` | query | integer | no | at least 0 | Rows to skip: the next value of the previous page. |
+| `user_id` | query | integer | no | at least 0 | Admins only: whose remotes to list. Default: your own. |
 
 **Reply 200**: Success
 
@@ -6459,6 +6469,7 @@ One of these:
 | `drive_type` | string | yes |  | documentLibrary, business or personal. |
 | `name` | string | yes |  |  |
 | `source` | string | yes |  |  |
+| `user_id` | integer | yes |  | The account whose remote it is. |
 | `web_url` | string | yes |  |  |
 | `writable` | boolean | yes |  | Whether it takes uploads (sp_upload, sp_replace) while sharepoint.write_enabled is on. Only an admin's browser session changes it. |
 

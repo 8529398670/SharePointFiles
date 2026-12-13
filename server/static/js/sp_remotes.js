@@ -1,5 +1,6 @@
-// The Remotes screen: the named drives anyone signed in can read, and, for an
-// admin, adding and deleting them. Adding and deleting both go through Undo.
+// The Remotes screen: the caller's own named drives, and, for an admin, any
+// person's, chosen at the top, with adding and deleting them. Each remote
+// belongs to one person. Adding and deleting both go through Undo.
 //
 // Names, drive names and addresses come from SharePoint, so every one goes
 // through textContent. See the note at the top of dom.js.
@@ -9,11 +10,19 @@
 // have un-hidden its section.
 const SpRemotes = {
   admin: false,
+  // Whose remotes are shown: 0 is the caller's own.
+  owner: 0,
 
   async init( me ) {
     this.admin = me.role === "admin";
+    this.me = me;
     Dom.show( Dom.get( "sp-remotes-panel" ) , true );
     if ( this.admin ) {
+      Dom.show( Dom.get( "sp-remote-owner-card" ) , true );
+      Dom.get( "sp-remote-owner" ).addEventListener( "change" , () => {
+        this.owner = Number( Dom.get( "sp-remote-owner" ).value ) || 0;
+        this.refresh();
+      } );
       Dom.show( Dom.get( "sp-remote-add-card" ) , true );
       Dom.show( Dom.get( "sp-remotes-actions-column" ) , true );
       Dom.onSubmit( Dom.get( "sp-remote-form" ) , this.onAdd.bind( this ) );
@@ -24,7 +33,30 @@ const SpRemotes = {
     window.addEventListener( "nav" , () => {
       if ( Nav.current() === "sp-remotes" ) this.refresh();
     } );
-    await Promise.all( [ this.fillAccounts() , this.refresh() ] );
+    await Promise.all( [ this.fillAccounts() , this.fillOwners() , this.refresh() ] );
+  },
+
+  // The people an admin may pick, the admin first. Names go through textContent.
+  async fillOwners() {
+    if ( !this.admin ) return;
+    try {
+      const reply = await Api.request( "/api/admin/users?limit=1000" );
+      const select = Dom.get( "sp-remote-owner" );
+      const meId = this.me.id;
+      const mine = Dom.el( "option" , { text: I18n.get( "sharepoint.owner_you" ).replace( "{name}" , () => this.me.display_name || "" ) , attrs: { value: "0" } } );
+      const others = reply.users.filter( ( user ) => user.id !== meId ).map( ( user ) =>
+        Dom.el( "option" , { text: user.display_name + " (#" + user.id + ")" , attrs: { value: String( user.id ) } } ) );
+      Dom.swap( select , mine , ...others );
+      select.value = String( this.owner );
+      if ( select.value === "" ) { select.value = "0"; this.owner = 0; }
+    } catch ( error ) {
+      App.showError( error.message );
+    }
+  },
+
+  // The user_id a request names, when it is someone else's remote.
+  withOwner( body ) {
+    return this.owner ? Object.assign( {} , body , { user_id: this.owner } ) : body;
   },
 
   // Only the fields the chosen kind needs are shown.
@@ -57,7 +89,7 @@ const SpRemotes = {
   body() {
     const value = ( id ) => Dom.get( id ).value.trim();
     const kind = Dom.get( "sp-remote-kind" ).value;
-    const body = { name: value( "sp-remote-name" ) , kind: kind , account: Dom.get( "sp-remote-account" ).value };
+    const body = this.withOwner( { name: value( "sp-remote-name" ) , kind: kind , account: Dom.get( "sp-remote-account" ).value } );
     if ( kind === "drive" ) body.drive_id = value( "sp-remote-drive-id" );
     if ( kind === "site" ) {
       body.host = value( "sp-remote-host" );
@@ -90,7 +122,7 @@ const SpRemotes = {
     if ( reply.created ) {
       Undo.record( {
         label: I18n.get( "sharepoint.undo_added_remote" ),
-        undo: async () => { await Api.post( this.path( reply.remote.name , "delete" ) ); await this.refresh(); },
+        undo: async () => { await Api.post( this.path( reply.remote.name , "delete" ) , this.withOwner( {} ) ); await this.refresh(); },
         redo: async () => { await Api.post( "/api/admin/sp/remotes" , body ); await this.refresh(); },
       } );
     }
@@ -108,8 +140,8 @@ const SpRemotes = {
           await Undo.run( {
             label: I18n.get( "sharepoint.undo_deleted_remote" ),
             toast: true,
-            do: async () => { await Api.post( this.path( remote.name , "delete" ) ); await this.refresh(); },
-            undo: async () => { await Api.post( this.path( remote.name , "restore" ) ); await this.refresh(); },
+            do: async () => { await Api.post( this.path( remote.name , "delete" ) , this.withOwner( {} ) ); await this.refresh(); },
+            undo: async () => { await Api.post( this.path( remote.name , "restore" ) , this.withOwner( {} ) ); await this.refresh(); },
           } );
         } catch ( error ) { App.showError( error.message ); }
       } },
@@ -130,7 +162,7 @@ const SpRemotes = {
       const wanted = toggle.checked;
       toggle.disabled = true;
       try {
-        await Api.post( this.path( remote.name , "writable" ) , { writable: wanted } );
+        await Api.post( this.path( remote.name , "writable" ) , this.withOwner( { writable: wanted } ) );
         const key = wanted ? "sharepoint.remote_made_writable" : "sharepoint.remote_made_read_only";
         Dom.toast( I18n.get( key ).replace( "{name}" , () => remote.name ) , "ok" );
         await this.refresh();
@@ -159,7 +191,12 @@ const SpRemotes = {
   async refresh() {
     const body = Dom.get( "sp-remotes-table" ).querySelector( "tbody" );
     await Pager.load( "sp-remotes-table" , "remotes" ,
-      ( offset ) => Api.request( "/api/sp/remotes" + ( offset ? "?offset=" + offset : "" ) ) ,
+      ( offset ) => {
+        const query = [];
+        if ( this.owner ) query.push( "user_id=" + this.owner );
+        if ( offset ) query.push( "offset=" + offset );
+        return Api.request( "/api/sp/remotes" + ( query.length ? "?" + query.join( "&" ) : "" ) );
+      } ,
       ( remote ) => {
         const cells = [
           Dom.el( "td" , { class: "text-break" , text: remote.name } ),

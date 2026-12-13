@@ -1384,7 +1384,7 @@ Replace your whole list of color themes (1 to 40) and pick the one you use. them
 
 ## sp_add_remote
 
-Name a drive so it can be read as a target: an account's OneDrive, any drive by id, or a library on a SharePoint site. A remote of the same name is replaced. With kind site and no library on a site with several, the answer lists them; call again with one. sp_list_libraries shows them too.
+Name a drive so one person (user_id, default you) can read it as a target: an account's OneDrive, any drive by id, or a library on a SharePoint site. Only that person sees and uses it. Their remote of the same name is replaced. With kind site and no library on a site with several, the answer lists them; call again with one. sp_list_libraries shows them too.
 
 |  |  |
 |---|---|
@@ -1403,6 +1403,7 @@ Name a drive so it can be read as a target: an account's OneDrive, any drive by 
 | `library` | string | no | at most 200 characters | For kind site: the library's name, when the site has several. |
 | `name` | string | yes | 1 to 60 characters | The remote's name: letters, digits, dots, dashes and underscores. Not me. |
 | `site` | string | no | at most 400 characters | For kind site: sites/MyLab. |
+| `user_id` | integer | no | at least 0 | Whose remote: an account's id. Default: your own. |
 
 ## sp_app_status
 
@@ -1484,6 +1485,7 @@ Stop naming a drive. Nothing on the drive changes. It can be put back for ten mi
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `name` | string | yes | 1 to 60 characters | The remote's name. |
+| `user_id` | integer | no | at least 0 | Whose remote: an account's id. Default: your own. |
 
 ## sp_delete_remote_bulk
 
@@ -1501,7 +1503,9 @@ Runs sp_delete_remote once per item: items holds each call's arguments, shared t
 |---|---|---|---|---|
 | `items` | array of object | yes |  | One entry per thing to change: its id, and any field that differs from shared. |
 | `items[].name` | string | yes | 1 to 60 characters | The remote's name. |
+| `items[].user_id` | integer | no | at least 0 | Whose remote: an account's id. Default: your own. |
 | `shared` | object | no |  | Fields every item gets, unless the item sets its own. |
+| `shared.user_id` | integer | no | at least 0 | Whose remote: an account's id. Default: your own. |
 
 ## sp_download_url
 
@@ -1599,7 +1603,7 @@ The document libraries of one SharePoint site. A library's web_url works as targ
 
 ## sp_list_remotes
 
-The named drives (SharePoint libraries and OneDrives), a page at a time. Use a name as target in sp_list_items, or name:path/in/it for something inside it.
+Your own named drives (SharePoint libraries and OneDrives), a page at a time. Each person has their own remotes; an admin may list another person's with user_id. Use a name as target in sp_list_items, or name:path/in/it for something inside it.
 
 |  |  |
 |---|---|
@@ -1613,6 +1617,7 @@ The named drives (SharePoint libraries and OneDrives), a page at a time. Use a n
 |---|---|---|---|---|
 | `limit` | integer | no | 1 to 1000; default `200` | Rows to return. Default 200. |
 | `offset` | integer | no | at least 0 | Rows to skip: the next value of the previous page. |
+| `user_id` | integer | no | at least 0 | Admins only: whose remotes to list. Default: your own. |
 
 ## sp_media
 
@@ -1796,6 +1801,7 @@ Undo deleting a remote, within ten minutes of it.
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
 | `name` | string | yes | 1 to 60 characters | The remote's name. |
+| `user_id` | integer | no | at least 0 | Whose remote: an account's id. Default: your own. |
 
 ## sp_restore_remote_bulk
 
@@ -1813,7 +1819,9 @@ Runs sp_restore_remote once per item: items holds each call's arguments, shared 
 |---|---|---|---|---|
 | `items` | array of object | yes |  | One entry per thing to change: its id, and any field that differs from shared. |
 | `items[].name` | string | yes | 1 to 60 characters | The remote's name. |
+| `items[].user_id` | integer | no | at least 0 | Whose remote: an account's id. Default: your own. |
 | `shared` | object | no |  | Fields every item gets, unless the item sets its own. |
+| `shared.user_id` | integer | no | at least 0 | Whose remote: an account's id. Default: your own. |
 
 ## sp_set_default_account
 

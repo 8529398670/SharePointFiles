@@ -48,7 +48,7 @@ from app.routes.admin import UserIDPath
 from app.routes.helpers import Refused, act_on_refusals, get_config, get_store, not_found, refuse_key_born
 from app.routes.logs import audit
 from app.routes.sharepoint import TAG, TARGET_HELP, ItemRow, own_hosts
-from app.routes.sp_helpers import get_sharepoint, sp_errors
+from app.routes.sp_helpers import caller_id, get_sharepoint, sp_errors
 from app.sp import targets
 from app.sp.service import SharePoint
 
@@ -125,17 +125,17 @@ def own_file(request: Request, file_id: str) -> file_models.File:
 def destination(request: Request, target: str, drive_id: str, item_id: str, account: str, what: str) -> targets.Resolved:
     sp = get_sharepoint(request)
     if target.strip():
-        return targets.resolve(sp, target, account, own_hosts(request))
+        return targets.resolve(sp, caller_id(request), target, account, own_hosts(request))
     if not (drive_id and item_id):
         raise Refused(400, f"give {what}, or drive_id and item_id")
     return targets.by_ids(sp, drive_id, item_id, account)
 
 
 def writable_remote(request: Request, resolved: targets.Resolved) -> sp_remotes.Remote:
-    remote = sp_remotes.writable_for(get_store(request), resolved.drive_id)
+    remote = sp_remotes.writable_for(get_store(request), caller_id(request), resolved.drive_id)
     if remote is None:
-        raise Refused(403, "that drive is read-only here: only a remote an admin has marked writable "
-                           "(on the Remotes screen) takes writes")
+        raise Refused(403, "that drive is read-only for you: only one of your own remotes that an admin "
+                           "has marked writable (on the Remotes screen) takes writes")
     return remote
 
 

@@ -12,7 +12,8 @@ from unittest import mock
 import requests
 
 from app.models import files as file_models
-from app.models import ms_accounts, sp_remotes, sp_writes, users
+from app.core.db import BUCKET_SP_REMOTES
+from app.models import api_keys, credentials, ms_accounts, sp_remotes, sp_writes, users
 from app.tests.route_support import RoutesTestCase
 from app.tests.test_sp_pptx import http_error
 from sharepointfiles import upload
@@ -112,7 +113,7 @@ class SharePointWriteTest(RoutesTestCase):
         cfg = self.holder.get()
         self.set_config(sharepoint=replace(cfg.sharepoint, write_enabled=True))
         ms_accounts.save_login(self.store, "school", "refresh", "me@school.edu", None, "import")
-        sp_remotes.save_remote(self.store, "Lab", "school", {"id": DRIVE, "name": "Documents", "webUrl": "https://contoso.sharepoint.com/sites/Lab/Shared%20Documents"}, "test", None)
+        sp_remotes.save_remote(self.store, self.owner.id, "Lab", "school", {"id": DRIVE, "name": "Documents", "webUrl": "https://contoso.sharepoint.com/sites/Lab/Shared%20Documents"}, "test", None)
         self.graph = FakeGraph()
         sharepoint = self.app.state.sharepoints.for_store(self.store)
         sharepoint.graph = lambda name: self.graph
@@ -162,8 +163,48 @@ class SharePointWriteTest(RoutesTestCase):
         self.assertEqual([r["writable"] for r in listed["remotes"]], [True])
 
         # Adding it again under the same name makes it read-only again.
-        sp_remotes.save_remote(self.store, "Lab", "school", {"id": DRIVE}, "test", None)
-        self.assertFalse(sp_remotes.get_remote(self.store, "Lab").writable)
+        sp_remotes.save_remote(self.store, self.owner.id, "Lab", "school", {"id": DRIVE}, "test", None)
+        self.assertFalse(sp_remotes.get_remote(self.store, self.owner.id, "Lab").writable)
+
+    def test_remotes_belong_to_one_person(self) -> None:
+        self.writable()
+        other_key, _ = api_keys.issue_api_key(self.store, self.user.id, "other", users.ROLE_USER, 3600)
+        sp_writes.set_user(self.store, self.user.id, True, self.owner.id)
+
+        # Another person neither sees the owner's remote nor reads or writes through it.
+        status, listed = self.call("GET", "/api/sp/remotes", key=other_key)
+        self.assertEqual((status, listed["remotes"]), (200, []), listed)
+        status, body = self.call("GET", "/api/sp/item?target=Lab", key=other_key)
+        self.assertEqual(status, 404, body)
+        file_id = file_models.create_file(self.store, self.holder.get(), self.user.id, "x.pptx", "", 1).id
+        status, body = self.call("POST", "/api/sp/upload", key=other_key, body={"file_id": file_id, "drive_id": DRIVE, "item_id": FOLDER, "name": "x.pptx"})
+        self.assertIn(status, (403, 409), body)
+        self.assertEqual(self.graph.writes, [])
+
+        # Nor may they list someone else's; an admin may.
+        status, _ = self.call("GET", f"/api/sp/remotes?user_id={self.owner.id}", key=other_key)
+        self.assertEqual(status, 403)
+        status, listed = self.call("GET", f"/api/sp/remotes?user_id={self.owner.id}", key=self.admin_key)
+        self.assertEqual([(r["name"], r["user_id"]) for r in listed["remotes"]], [("Lab", self.owner.id)])
+
+        # The same name can be theirs too, for another drive, untouched by the owner's.
+        sp_remotes.save_remote(self.store, self.user.id, "Lab", "school", {"id": "b!other"}, "test", None)
+        self.assertEqual(sp_remotes.get_remote(self.store, self.user.id, "Lab").drive_id, "b!other")
+        self.assertTrue(sp_remotes.get_remote(self.store, self.owner.id, "Lab").writable)
+
+        # Deleting the account takes its remotes with it.
+        credentials.delete_user(self.store, self.user.id, None)
+        self.assertEqual([r.user_id for r in sp_remotes.all_remotes(self.store)], [self.owner.id])
+
+    def test_unowned_remotes_are_assigned(self) -> None:
+        self.store.put(BUCKET_SP_REMOTES, "Old", {"name": "Old", "account": "school", "drive_id": "b!old", "deleted_at": None})
+        self.store.put(BUCKET_SP_REMOTES, "Lab", {"name": "Lab", "account": "school", "drive_id": "b!x", "deleted_at": None})
+        self.assertEqual(sp_remotes.list_remotes(self.store, self.user.id), [])
+        moved, skipped = sp_remotes.assign_unowned(self.store, self.owner.id)
+        self.assertEqual((moved, skipped), (["Old"], ["Lab"]))
+        self.assertEqual(sp_remotes.get_remote(self.store, self.owner.id, "Old").drive_id, "b!old")
+        self.assertIsNone(self.store.get(BUCKET_SP_REMOTES, "Old"))
+        self.assertIsNotNone(self.store.get(BUCKET_SP_REMOTES, "Lab"))
 
     def test_upload_a_new_file(self) -> None:
         self.writable()

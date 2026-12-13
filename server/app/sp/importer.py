@@ -23,7 +23,8 @@ from app.sp.service import SharePoint
 TEXT_MAX = 1_000_000
 
 
-def run(sp: SharePoint, text: str, actor_id: int | None, replace_remotes: bool) -> dict[str, Any]:
+def run(sp: SharePoint, text: str, actor_id: int | None, replace_remotes: bool, user_id: int) -> dict[str, Any]:
+    """The remotes become user_id's own; the accounts are the instance's."""
     try:
         raw = yaml.safe_load(text)
     except yaml.YAMLError as error:
@@ -94,13 +95,13 @@ def run(sp: SharePoint, text: str, actor_id: int | None, replace_remotes: bool) 
         if account not in working and ms_accounts.get_account(store, account) is None:
             result["detail"] = f"its account {account} was not imported"
             continue
-        old = sp_remotes.get_remote(store, name)
+        old = sp_remotes.get_remote(store, user_id, name)
         if old is not None and old.drive_id != entry["drive_id"] and not replace_remotes:
             result["detail"] = "a remote with that name already reads another drive"
             continue
         drive = {"id": entry["drive_id"], "driveType": entry.get("drive_type", ""), "name": entry.get("name", ""),
                  "webUrl": entry.get("web_url", "")}
-        created = sp_remotes.save_remote(store, name, account, drive, "import", actor_id)
+        created = sp_remotes.save_remote(store, user_id, name, account, drive, "import", actor_id)
         result["status"] = "added" if created else "updated"
 
     return {"accounts": accounts, "remotes": remotes, "client_secret": secret_state}

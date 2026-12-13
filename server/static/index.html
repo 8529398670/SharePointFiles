@@ -899,6 +899,15 @@
             </div>
           </section>
 
+          <!-- Admins only: whose remotes the list and the form below are about. See sp_remotes.js. -->
+          <section id="sp-remote-owner-card" class="card" hidden>
+            <div class="card-body">
+              <label for="sp-remote-owner" class="form-label" data-i18n="sharepoint.owner_label"></label>
+              <select id="sp-remote-owner" class="form-select" aria-describedby="sp-remote-owner-help"></select>
+              <div id="sp-remote-owner-help" class="form-text" data-i18n="sharepoint.owner_help"></div>
+            </div>
+          </section>
+
           <section id="sp-remote-add-card" class="card" data-write hidden>
             <div class="card-body">
               <h3 class="card-title" data-i18n="sharepoint.add_heading"></h3>

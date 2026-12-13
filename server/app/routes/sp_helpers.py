@@ -13,7 +13,8 @@ import app.sp  # noqa: F401  (first: puts the sharepointfiles package on the pat
 from sharepointfiles.errors import SPFError
 from starlette.requests import Request
 
-from app.models import RestoreError, ms_accounts, sp_remotes
+from app.models import RestoreError, ms_accounts, sp_remotes, users
+from app.core.security import actor_from
 from app.routes.helpers import Refused, get_store, restore_refusal
 from app.sp.service import SharePoint
 
@@ -32,6 +33,25 @@ def scrub(text: str) -> str:
 def get_sharepoint(request: Request) -> SharePoint:
     """The SharePoint service of the instance this request is bound to."""
     return request.app.state.sharepoints.for_store(get_store(request))
+
+
+def caller_id(request: Request) -> int:
+    """Whose remotes this request reads through: the signed-in account (through
+    a view link, the account it shows)."""
+    return actor_from(request).user.id
+
+
+def remote_owner(request: Request, user_id: int) -> int:
+    """Whose remotes a request means: user_id when given, else the caller's
+    own. Only an admin may name someone else, and only an account that exists."""
+    caller = caller_id(request)
+    if not user_id or user_id == caller:
+        return caller
+    if not actor_from(request).is_admin:
+        raise Refused(403, "only an admin may see or change another person's remotes")
+    if users.get_user(get_store(request), user_id) is None:
+        raise Refused(404, "no such user")
+    return user_id
 
 
 def refusal(error: SPFError) -> Refused:

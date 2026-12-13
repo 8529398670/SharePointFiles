@@ -14,7 +14,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 
 from app.core.db import BUCKET_USERS, Store, Transaction
-from app.core.db import BUCKET_API_KEYS
+from app.core.db import BUCKET_API_KEYS, BUCKET_SP_REMOTES
 from app.models import from_iso, to_iso, utc_now
 from app.models.api_keys import APIKey, void_what_keys_made_tx
 from app.models.login_tokens import delete_login_tokens_for_user, delete_pending_login_tokens
@@ -299,6 +299,8 @@ def delete_user(store: Store, user_id: int, actor_id: int | None) -> Revoked | N
         # The copies a mirror made stay with the other account.
         delete_mirrors_for_user_tx(tx, user_id)
         delete_challenges_for_user(tx, user_id)
+        # A person's SharePoint remotes are theirs alone (sp_remotes).
+        tx.delete_where(BUCKET_SP_REMOTES, lambda _key, remote: remote.get("user_id") == user_id)
         tx.delete(BUCKET_USERS, user_id)
     return removed
 

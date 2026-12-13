@@ -1,5 +1,6 @@
-"""Managing the Microsoft accounts and remotes everyone reads through. Admins
-only.
+"""Managing the Microsoft accounts everyone reads through, and each person's
+remotes. Admins only. A remote route's user_id says whose remote it is;
+without one it is the admin's own.
 
 Remotes, the default account, deleting and checking accounts take API keys
 and have MCP tools. What puts a Microsoft sign-in onto the server -- importing
@@ -27,11 +28,14 @@ from app.models import webhooks
 from app.routes.helpers import Refused, get_store, refuse_key_born
 from app.routes.logs import audit, webhook_actor
 from app.routes.sharepoint import TAG, RemoteRow, remote_row
-from app.routes.sp_helpers import get_sharepoint, sp_errors
+from app.routes.sp_helpers import get_sharepoint, remote_owner, sp_errors
 from app.sp import importer, signin
 
 AccountPath = Annotated[str, PATH, Meta(min_length=1, max_length=40, description="The Microsoft account's name.", extra={"error": "no such Microsoft account"})]
 RemotePath = Annotated[str, PATH, Meta(min_length=1, max_length=60, description="The remote's name.", extra={"error": "no such remote"})]
+
+
+RemoteOwner = Annotated[int, Meta(ge=0, description="Whose remote: an account's id. Default: your own.", extra={"error": "invalid user id"})]
 
 
 class OkReply(Reply):
@@ -53,6 +57,7 @@ class AddRemote(RequestType):
     host: Annotated[str, Meta(max_length=253, description="For kind site: contoso.sharepoint.com.")] = ""
     site: Annotated[str, Meta(max_length=400, description="For kind site: sites/MyLab.")] = ""
     library: Annotated[str, Meta(max_length=200, description="For kind site: the library's name, when the site has several.")] = ""
+    user_id: RemoteOwner = 0
 
 
 class AddRemoteReply(Reply):
@@ -63,8 +68,9 @@ class AddRemoteReply(Reply):
 @route(
     "POST /api/admin/sp/remotes", summary="Add a remote",
     tag=TAG, role=ADMIN, errors=(404, 409, 429),
-    description="Name a drive so it can be read as a target: an account's OneDrive, any drive by id, or a library "
-    "on a SharePoint site. A remote of the same name is replaced.",
+    description="Name a drive so one person (user_id, default you) can read it as a target: an account's "
+    "OneDrive, any drive by id, or a library on a SharePoint site. Only that person sees and uses it. Their "
+    "remote of the same name is replaced.",
     mcp_note="With kind site and no library on a site with several, the answer lists them; call again with one. "
     "sp_list_libraries shows them too.",
     mcp="sp_add_remote",
@@ -72,6 +78,7 @@ class AddRemoteReply(Reply):
 def add_remote(request: Request, body: AddRemote) -> AddRemoteReply:
     if not sp_remotes.valid_name(body.name):
         raise Refused(400, sp_remotes.NAME_RULE)
+    owner = remote_owner(request, body.user_id)
     sp = get_sharepoint(request)
     with sp_errors():
         account = sp.account_name(body.account)
@@ -87,14 +94,18 @@ def add_remote(request: Request, body: AddRemote) -> AddRemoteReply:
                 raise SPFError("kind site needs host and site", "bad_target")
             drive = graph.pick_library(body.host, body.site, body.library or None)
             source = " ".join(part for part in (body.host, body.site, body.library) if part)
-        created = sp_remotes.save_remote(get_store(request), body.name, account, drive, source, actor_id(request))
-    remote = sp_remotes.get_remote(get_store(request), body.name)
-    audit(request, KIND_ADMIN, "remote added" if created else "remote replaced", {"remote": body.name, "account": account})
+        created = sp_remotes.save_remote(get_store(request), owner, body.name, account, drive, source, actor_id(request))
+    remote = sp_remotes.get_remote(get_store(request), owner, body.name)
+    audit(request, KIND_ADMIN, "remote added" if created else "remote replaced", {"remote": body.name, "user_id": owner, "account": account})
     return AddRemoteReply(remote=remote_row(remote), created=created)
 
 
 class RemoteNamePath(RequestType):
     name: RemotePath
+
+
+class RemoteRef(RemoteNamePath):
+    user_id: RemoteOwner = 0
 
 
 @route(
@@ -104,10 +115,11 @@ class RemoteNamePath(RequestType):
     description="Stop naming a drive. Nothing on the drive changes. It can be put back for ten minutes.",
     mcp="sp_delete_remote", destructive=True,
 )
-def delete_remote(request: Request, body: RemoteNamePath) -> OkReply:
-    if not sp_remotes.delete_remote(get_store(request), body.name, actor_id(request)):
+def delete_remote(request: Request, body: RemoteRef) -> OkReply:
+    owner = remote_owner(request, body.user_id)
+    if not sp_remotes.delete_remote(get_store(request), owner, body.name, actor_id(request)):
         raise Refused(404, "no such remote")
-    audit(request, KIND_ADMIN, "remote deleted", {"remote": body.name})
+    audit(request, KIND_ADMIN, "remote deleted", {"remote": body.name, "user_id": owner})
     return OkReply(ok=True)
 
 
@@ -118,17 +130,19 @@ def delete_remote(request: Request, body: RemoteNamePath) -> OkReply:
     description="Undo deleting a remote, within ten minutes of it.",
     mcp="sp_restore_remote",
 )
-def restore_remote(request: Request, body: RemoteNamePath) -> OkReply:
+def restore_remote(request: Request, body: RemoteRef) -> OkReply:
+    owner = remote_owner(request, body.user_id)
     store = get_store(request)
     with sp_errors():
-        if not sp_remotes.restore_remote(store, body.name, actor_id(request), users.get_owner_id(store)):
+        if not sp_remotes.restore_remote(store, owner, body.name, actor_id(request), users.get_owner_id(store)):
             raise Refused(404, "no such remote")
-    audit(request, KIND_ADMIN, "remote restored", {"remote": body.name})
+    audit(request, KIND_ADMIN, "remote restored", {"remote": body.name, "user_id": owner})
     return OkReply(ok=True)
 
 
 class SetWritable(RemoteNamePath):
     writable: Annotated[bool, Meta(description="true: the remote takes uploads while sharepoint.write_enabled is on. false: read-only again.")]
+    user_id: RemoteOwner = 0
 
 
 @route(
@@ -141,11 +155,12 @@ class SetWritable(RemoteNamePath):
 )
 def set_writable(request: Request, body: SetWritable) -> RemoteRow:
     refuse_key_born(request)
+    owner = remote_owner(request, body.user_id)
     store = get_store(request)
-    if not sp_remotes.set_writable(store, body.name, body.writable, actor_id(request)):
+    if not sp_remotes.set_writable(store, owner, body.name, body.writable, actor_id(request)):
         raise Refused(404, "no such remote")
-    audit(request, KIND_ADMIN, "remote made writable" if body.writable else "remote made read-only", {"remote": body.name})
-    return remote_row(sp_remotes.get_remote(store, body.name))
+    audit(request, KIND_ADMIN, "remote made writable" if body.writable else "remote made read-only", {"remote": body.name, "user_id": owner})
+    return remote_row(sp_remotes.get_remote(store, owner, body.name))
 
 
 # --- accounts ------------------------------------------------------------------
@@ -272,6 +287,7 @@ def set_client_secret(request: Request, body: SetClientSecret) -> OkReply:
 class ImportConfig(RequestType):
     text: Annotated[str, Meta(min_length=1, max_length=importer.TEXT_MAX, description="A sharepointfiles config/config.yaml, as text.", extra={"error": "text must be a config.yaml of at most 1 MB"})]
     replace_remotes: Annotated[bool, Meta(description="Replace a remote of the same name that reads another drive. Default: keep it.")] = False
+    user_id: RemoteOwner = 0
 
 
 class ImportedAccount(Reply):
@@ -296,18 +312,20 @@ class ImportReply(Reply):
 
 @route(
     "POST /api/admin/sp/import", summary="Import a sharepointfiles config.yaml",
-    tag=TAG, role=ADMIN, access=SESSION_ONLY, errors=(409,),
+    tag=TAG, role=ADMIN, access=SESSION_ONLY, errors=(404, 409),
     description="Bring the accounts and remotes of a sharepointfiles CLI config.yaml over. Each account's "
-    "sign-in is checked first, with this server's read-only scopes; only ones that work are saved.",
+    "sign-in is checked first, with this server's read-only scopes; only ones that work are saved. The remotes "
+    "become user_id's own (default yours).",
 )
 def import_config(request: Request, body: ImportConfig) -> ImportReply:
     refuse_key_born(request)
+    owner = remote_owner(request, body.user_id)
     sp = get_sharepoint(request)
     with sp_errors():
-        result = importer.run(sp, body.text, actor_id(request), body.replace_remotes)
+        result = importer.run(sp, body.text, actor_id(request), body.replace_remotes, owner)
     added = [a["name"] for a in result["accounts"] if a["status"] in ("added", "updated")]
     audit(request, KIND_ADMIN, "sharepointfiles config imported", {
-        "accounts": added, "remotes": [r["name"] for r in result["remotes"] if r["status"] != "skipped"],
+        "accounts": added, "remotes": [r["name"] for r in result["remotes"] if r["status"] != "skipped"], "user_id": owner,
     })
     for name in added:
         request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_MS_ACCOUNT_ADDED, {"account": name, "source": "import"}, actor=webhook_actor(request))

@@ -228,7 +228,10 @@ def build_parser() -> argparse.ArgumentParser:
     p = commands.add_parser("sp-import", help="import accounts and remotes from a sharepointfiles CLI config.yaml")
     p.add_argument("file", help="the CLI's config/config.yaml")
     p.add_argument("--replace-remotes", action="store_true", help="replace a remote of the same name that reads another drive")
+    p.add_argument("--user-id", type=int, required=True, help="whose remotes they become")
     commands.add_parser("sp-accounts", help="Microsoft accounts and remotes, and whether each sign-in works")
+    p = commands.add_parser("sp-remotes-assign", help="give every remote with no owner (from before remotes were per person) to one account")
+    p.add_argument("--user-id", type=int, required=True, help="the account that gets them")
 
     p = commands.add_parser("logs", help="the activity log: days, or one day's entries")
     p.add_argument("--day", default="", help="a UTC date, YYYY-MM-DD; without it, list the days")
@@ -358,6 +361,7 @@ def run(arguments: list[str]) -> None:
                 "create-invite": command_create_invite,
                 "sp-import": command_sp_import,
                 "sp-accounts": command_sp_accounts,
+                "sp-remotes-assign": command_sp_remotes_assign,
             }
             try:
                 handlers[args.command](store, cfg, args)
@@ -430,7 +434,8 @@ def command_sp_import(store: db.Store, cfg: config.Config, args: argparse.Namesp
     except OSError as error:
         raise ManageError(f"cannot read {args.file}: {error.strerror}") from None
     try:
-        result = importer.run(SharePoint(store, _FixedSettings(cfg)), text, None, args.replace_remotes)
+        require_user(store, args.user_id)
+        result = importer.run(SharePoint(store, _FixedSettings(cfg)), text, None, args.replace_remotes, args.user_id)
     except SPFError as error:
         raise ManageError(error.message) from None
     for row in result["accounts"]:
@@ -448,8 +453,22 @@ def command_sp_accounts(store: db.Store, cfg: config.Config, args: argparse.Name
         status = f"error: {account.last_error}" if account.last_error else f"ok {account.last_ok_at or ''}"
         mark = "*" if account.name == default else " "
         print(f"{mark} {account.name:<20} {account.username or '?':<36} {status}")
-    for remote in sp_remotes.list_remotes(store):
-        print(f"  remote {remote.name:<22} {remote.account:<16} {remote.drive_type:<16} {remote.web_url}")
+    for remote in sp_remotes.all_remotes(store):
+        owner = f"user {remote.user_id}" if remote.user_id else "no owner"
+        print(f"  remote {remote.name:<22} {owner:<10} {remote.account:<16} {remote.drive_type:<16} {remote.web_url}")
+
+
+def command_sp_remotes_assign(store: db.Store, cfg: config.Config, args: argparse.Namespace) -> None:
+    from app.models import sp_remotes
+
+    require_user(store, args.user_id)
+    moved, skipped = sp_remotes.assign_unowned(store, args.user_id)
+    for name in moved:
+        print(f"remote {name:<22} now user {args.user_id}'s")
+    for name in skipped:
+        print(f"remote {name:<22} skipped: user {args.user_id} already has a remote of that name")
+    if not moved and not skipped:
+        print("no remotes without an owner")
 
 
 def require_user(store: db.Store, user_id: int) -> users.User:

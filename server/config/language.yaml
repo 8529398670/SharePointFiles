@@ -1202,7 +1202,10 @@ sharepoint:
 
   # Remotes
   remotes_heading: "Remotes"
-  remotes_description: "A remote is a name for a drive, so it can be used as a link: a OneDrive, a drive by its id, or a library on a SharePoint site. Every remote is read-only until an admin makes it writable. A write also needs writes on for everyone, and on for the person's own account."
+  remotes_description: "A remote is a name for a drive, so it can be used as a link: a OneDrive, a drive by its id, or a library on a SharePoint site. Each person has their own remotes, which only they see and use; an admin adds them. Every remote is read-only until an admin makes it writable. A write also needs writes on for everyone, and on for the person's own account."
+  owner_label: "Whose remotes"
+  owner_help: "The list and Add a remote below are about this person's remotes."
+  owner_you: "{name} (you)"
   add_heading: "Add a remote"
   name_label: "Name"
   name_placeholder: "team-library"

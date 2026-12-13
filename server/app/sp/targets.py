@@ -2,17 +2,17 @@
 
 A target is one of:
   me                 the account's own OneDrive (account, or the default)
-  <remote>           a remote's library, at its top
-  <remote>:<path>    a file or folder inside a remote
+  <remote>           one of the caller's own remotes, at its top
+  <remote>:<path>    a file or folder inside one of the caller's remotes
   https://...        a SharePoint or OneDrive address: a file or folder's own
                      path, a Doc.aspx link, or a sharing link (Share / Copy link);
                      or this server's own /api/sp/pptx?drive_id=...&item_id=...
                      (or /api/sp/item, /api/sp/download...) on a host it answers
                      on, whose ids are used directly
 
-An address under a remote's library goes through that remote's account. Any
-other is resolved by Graph's /shares, trying the account asked for, then the
-accounts with remotes on the same host, then the default, then the rest: the
+An address under one of the caller's remotes goes through that remote's
+account. Any other is resolved by Graph's /shares, trying the account asked
+for, then the accounts of the caller's remotes on the same host, then the default, then the rest: the
 first that may open it wins. Matching remotes and encoding the address are the
 sharepointfiles package's (files.match_remote, files.share_id).
 """
@@ -98,13 +98,13 @@ def _by_path(graph: Graph, drive_id: str, path: str) -> dict[str, Any]:
     return graph.get(f"/drives/{drive_id}/root:/{quote(path, safe='/')}?$select={ITEM_SELECT}")
 
 
-def _url_accounts(sp: SharePoint, url: str, asked: str) -> list[str]:
+def _url_accounts(sp: SharePoint, user_id: int, url: str, asked: str) -> list[str]:
     """Which accounts to try an address with, best first."""
     if asked:
         return [asked]
     host = (urlsplit(url).hostname or "").lower()
     names = [a.name for a in ms_accounts.list_accounts(sp.store)]
-    same_host = [r.account for r in sp_remotes.list_remotes(sp.store) if (urlsplit(r.web_url).hostname or "").lower() == host]
+    same_host = [r.account for r in sp_remotes.list_remotes(sp.store, user_id) if (urlsplit(r.web_url).hostname or "").lower() == host]
     default = ms_accounts.default_name(sp.store)
     order: list[str] = []
     for name in [*same_host, default, *names]:
@@ -147,8 +147,8 @@ def short(url: str) -> str:
     return head if len(head) <= 120 else head[:117] + "..."
 
 
-def resolve(sp: SharePoint, target: str, account: str = "", hosts: tuple[str, ...] = ()) -> Resolved:
-    """hosts: names this server was reached at, besides server.public_url's,
+def resolve(sp: SharePoint, user_id: int, target: str, account: str = "", hosts: tuple[str, ...] = ()) -> Resolved:
+    """user_id: whose remotes a name means. hosts: names this server was reached at, besides server.public_url's,
     whose own links (see own_link) are taken apart rather than sent to Graph."""
     target = target.strip()
     if not target:
@@ -165,7 +165,7 @@ def resolve(sp: SharePoint, target: str, account: str = "", hosts: tuple[str, ..
                 return Resolved(graph, acct, "", _drive_top(graph, drive["id"]), "")
             except requests.HTTPError as error:
                 raise graph_refusal(error, "me") from None
-        remote = sp_remotes.get_remote(store, name)
+        remote = sp_remotes.get_remote(store, user_id, name)
         if remote is None:
             raise SPFError(f"No remote named {name}. A target is me, a remote, remote:path, or an https:// "
                            f"SharePoint/OneDrive address", "no_remote")
@@ -184,18 +184,18 @@ def resolve(sp: SharePoint, target: str, account: str = "", hosts: tuple[str, ..
         if link.get("drive_id") and link.get("item_id"):
             return by_ids(sp, link["drive_id"], link["item_id"], acct)
         if link.get("target") and link["target"].strip() != target:
-            return resolve(sp, link["target"], acct)
+            return resolve(sp, user_id, link["target"], acct)
         raise SPFError(f"{short(target)} is this server's own address but names no drive_id and item_id: "
                        f"pass drive_id and item_id (from sp_list_items or sp_get_item) instead", "bad_target")
 
-    hit = match_remote(sp_remotes.by_name(store), target)
+    hit = match_remote(sp_remotes.by_name(store, user_id), target)
     if hit:
         name, rel = hit
-        return resolve(sp, f"{name}:{rel}", account)
+        return resolve(sp, user_id, f"{name}:{rel}", account)
 
     tried: list[str] = []
     last: SPFError | None = None
-    for acct in _url_accounts(sp, target, account):
+    for acct in _url_accounts(sp, user_id, target, account):
         try:
             graph = sp.graph(acct)
             item = graph.get(f"/shares/{share_id(target)}/driveItem?$select={ITEM_SELECT}")

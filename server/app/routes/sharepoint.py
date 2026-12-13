@@ -30,7 +30,7 @@ from app.apidocs import QUERY, Reply, route
 from app.apidocs import Request as RequestType
 from app.models import ms_accounts, sp_remotes
 from app.routes.helpers import DateTime, Page, Paged, Refused, cut_page, get_store
-from app.routes.sp_helpers import get_sharepoint, sp_errors
+from app.routes.sp_helpers import caller_id, get_sharepoint, remote_owner, sp_errors
 from app.sp import targets
 
 TAG = "SharePoint"
@@ -83,7 +83,8 @@ def list_accounts(request: Request, body: Page) -> ListMSAccountsReply:
 
 class RemoteRow(Reply):
     api_name: ClassVar[str] = "Remote"
-    api_doc: ClassVar[str] = "A named drive: one SharePoint library or one OneDrive."
+    api_doc: ClassVar[str] = "A named drive, one SharePoint library or one OneDrive, that belongs to one person."
+    user_id: Annotated[int, Meta(description="The account whose remote it is.")]
     name: str
     account: Annotated[str, Meta(description="The Microsoft account it reads through.")]
     drive_type: Annotated[str, Meta(description="documentLibrary, business or personal.")]
@@ -99,19 +100,24 @@ class ListRemotesReply(Paged):
 
 
 def remote_row(r: sp_remotes.Remote) -> RemoteRow:
-    return RemoteRow(name=r.name, account=r.account, drive_type=r.drive_type, drive_id=r.drive_id,
+    return RemoteRow(user_id=r.user_id, name=r.name, account=r.account, drive_type=r.drive_type, drive_id=r.drive_id,
                      drive_name=r.drive_name, web_url=r.web_url, source=r.source, writable=r.writable)
+
+
+class ListRemotes(Page):
+    user_id: Annotated[int, QUERY, Meta(ge=0, description="Admins only: whose remotes to list. Default: your own.", extra={"error": "invalid user id"})] = 0
 
 
 @route(
     "GET /api/sp/remotes", summary="List remotes",
-    tag=TAG,
-    description="The named drives (SharePoint libraries and OneDrives), a page at a time.",
+    tag=TAG, errors=(403,),
+    description="Your own named drives (SharePoint libraries and OneDrives), a page at a time. Each person has "
+    "their own remotes; an admin may list another person's with user_id.",
     mcp_note="Use a name as target in sp_list_items, or name:path/in/it for something inside it.",
     mcp="sp_list_remotes", read_only=True,
 )
-def list_remotes(request: Request, body: Page) -> ListRemotesReply:
-    page = cut_page([remote_row(r) for r in sp_remotes.list_remotes(get_store(request))], body)
+def list_remotes(request: Request, body: ListRemotes) -> ListRemotesReply:
+    page = cut_page([remote_row(r) for r in sp_remotes.list_remotes(get_store(request), remote_owner(request, body.user_id))], body)
     return ListRemotesReply(remotes=page.pop("rows"), **page)
 
 
@@ -206,7 +212,7 @@ def extensions(text: str) -> tuple[str, ...]:
 def list_items(request: Request, body: ListItems) -> ListItemsReply:
     sp = get_sharepoint(request)
     with sp_errors():
-        resolved = targets.resolve(sp, require_target(body.target), body.account, own_hosts(request))
+        resolved = targets.resolve(sp, caller_id(request), require_target(body.target), body.account, own_hosts(request))
         rows, truncated = targets.listing(sp, resolved, body.recursive, extensions(body.ext), body.files_only)
     page = cut_page([ItemRow(**r) for r in rows], body)
     here = ItemRow(**targets.row(resolved.account, resolved.item, resolved.path, resolved.drive_id))
@@ -236,7 +242,7 @@ def own_hosts(request: Request) -> tuple[str, ...]:
 def get_item(request: Request, body: GetItem) -> ItemRow:
     sp = get_sharepoint(request)
     with sp_errors():
-        resolved = targets.resolve(sp, require_target(body.target), body.account, own_hosts(request))
+        resolved = targets.resolve(sp, caller_id(request), require_target(body.target), body.account, own_hosts(request))
     return ItemRow(**targets.row(resolved.account, resolved.item, resolved.path, resolved.drive_id))
 
 
@@ -253,7 +259,7 @@ def locate(request: Request, target: str, drive_id: str, item_id: str, account: 
     inside sp_errors()."""
     sp = get_sharepoint(request)
     if target:
-        return targets.resolve(sp, target, account, own_hosts(request))
+        return targets.resolve(sp, caller_id(request), target, account, own_hosts(request))
     if not (drive_id and item_id):
         raise Refused(400, "give target, or drive_id and item_id")
     return targets.by_ids(sp, drive_id, item_id, account)
