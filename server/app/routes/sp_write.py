@@ -281,6 +281,7 @@ class UserWritesOffReply(Reply):
 @route(
     "POST /api/admin/users/{user_id}/sp-writes-off", summary="Switch off someone's SharePoint writes",
     tag="Admin", role=ADMIN, errors=(404,), feature="sp_write",
+    mcp_http="An admin's switch over another account, kept out of MCP: a client acts on its own account's files, not on who else may write.",
     description="Make an account read-only for SharePoint. Only its owner turns it back on, from their own "
     "Account screen. Only the owner does this to another admin.",
 )
